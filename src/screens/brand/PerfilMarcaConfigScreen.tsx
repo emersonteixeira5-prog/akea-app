@@ -7,6 +7,7 @@ import { colors, radius } from '@/constants/theme';
 import { supabase, type Brand } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
 import { useVideoUpload } from '@/hooks/useVideoUpload';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 import { CATEGORY_OPTIONS, CATEGORY_LABEL_KEYS } from '@/constants/categories';
 import { useLanguage, type TranslationKey } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -58,21 +59,17 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
     if (!userData.user) return;
     setEmail(userData.user.email ?? '');
 
-    // maybeSingle em vez de single: com zero ou várias marcas para o mesmo
-    // dono, o single() falha e — sem tratar o erro — a tela renderizava vazia
-    // sem explicação, e o Salvar saía calado no `if (!brand) return`.
-    const { data, error } = await supabase
-      .from('brands')
-      .select('*')
-      .eq('owner_id', userData.user.id)
-      .maybeSingle();
+    // Pelo helper: com várias marcas no mesmo dono, a consulta antiga devolvia
+    // erro e deixava `brand` null — e os botões de logo e de vídeo, que ambos
+    // começam com `if (!brand) return`, não faziam nada, em silêncio.
+    const { marca, erro } = await buscarMarcaAtual();
 
-    if (error) {
-      showAlert(t('error'), error.message);
+    if (erro) {
+      showAlert(t('error'), erro);
       return;
     }
-    if (data) {
-      const b = data as Brand;
+    if (marca) {
+      const b = marca;
       setBrand(b);
       setInstagram(b.instagram ?? '');
       setWebsiteUrl(b.website_url ?? '');

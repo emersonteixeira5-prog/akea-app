@@ -118,7 +118,17 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
       try {
         const resp = await fetch(photoUri);
         const blob = await resp.blob();
-        const path = `stages/${orderId}/${Date.now()}.jpg`;
+        if (!blob.size) throw new Error('Não foi possível ler a foto escolhida.');
+
+        // A primeira pasta precisa ser o id do usuário logado — é a condição
+        // das políticas do Storage (0008_storage_politicas.sql). Esta tela
+        // sobe por fora do useImageUpload, então a regra tem de aparecer aqui
+        // também; com `stages/...` na frente o upload volta a ser recusado.
+        const { data: sessionData } = await supabase.auth.getSession();
+        const userId = sessionData.session?.user.id;
+        if (!userId) throw new Error('Sessão expirada — faça login novamente.');
+
+        const path = `${userId}/stages/${orderId}/${Date.now()}.jpg`;
         const { error: uploadError } = await supabase.storage
           .from(BUCKET_ETAPAS)
           .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });

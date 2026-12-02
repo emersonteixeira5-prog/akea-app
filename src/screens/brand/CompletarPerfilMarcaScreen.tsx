@@ -5,6 +5,7 @@ import { colors, radius } from '@/constants/theme';
 import { AuthScreenLayout } from '@/components/AuthScreenLayout';
 import { supabase } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 import { CATEGORY_OPTIONS, CATEGORY_LABEL_KEYS } from '@/constants/categories';
 import { useLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
@@ -52,11 +53,11 @@ export function CompletarPerfilMarcaScreen({ onDone }: { onDone: () => void }) {
         ...(logoUrl ? { logo_url: logoUrl } : {}),
       };
 
-      const { data: existingBrand } = await supabase
-        .from('brands')
-        .select('id')
-        .eq('owner_id', userData.user.id)
-        .maybeSingle();
+      // Pelo helper, e não por maybeSingle solto: quando o dono já tinha mais
+      // de uma marca, a consulta antiga voltava vazia e o else abaixo INSERIA
+      // mais uma — multiplicando as marcas fantasma a cada vez que a tela era
+      // concluída.
+      const { marca: existingBrand } = await buscarMarcaAtual('id');
 
       let error;
       if (existingBrand) {

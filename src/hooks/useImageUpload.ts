@@ -30,14 +30,45 @@ export function useImageUpload(bucket: ImageBucket) {
     if (result.canceled || result.assets.length === 0) return null;
 
     const asset = result.assets[0];
+
+    // Mesmo motivo do vídeo: o bucket de imagem recusa acima de 10 MB.
+    const TETO_BYTES = 10 * 1024 * 1024;
+    if (asset.fileSize && asset.fileSize > TETO_BYTES) {
+      showAlert(
+        'Imagem muito grande',
+        `Esta imagem tem ${(asset.fileSize / 1048576).toFixed(1)} MB. O limite é 10 MB.`,
+      );
+      return null;
+    }
+
     setUploading(true);
 
     try {
+      // A primeira pasta do caminho tem de ser o id do usuário logado: é nela
+      // que as políticas do Storage se apoiam para deixar cada dono escrever
+      // só no que é seu (ver supabase/migrations/0008_storage_politicas.sql).
+      // Sem isso, qualquer conta logada sobrescreveria o logo de outra marca,
+      // porque os nomes de arquivo são previsíveis e o upsert está ligado.
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user.id;
+      if (!userId) {
+        showAlert('Sessão expirada', 'Faça login novamente para enviar a imagem.');
+        return null;
+      }
+
       const response = await fetch(asset.uri);
       const blob = await response.blob();
 
+      // blob vazio acontece quando o fetch de file:// falha no Android: sem
+      // esta checagem o upload "dá certo" e grava um arquivo de 0 byte, que
+      // depois aparece como imagem quebrada no app do usuário.
+      if (!blob.size) {
+        showAlert('Falha no upload', 'Não foi possível ler o arquivo escolhido. Tente novamente.');
+        return null;
+      }
+
       const ext = (asset.uri.split('.').pop() ?? 'jpg').toLowerCase();
-      const path = `${folder}/${Date.now()}.${ext}`;
+      const path = `${userId}/${folder}/${Date.now()}.${ext}`;
 
       const { error: uploadError } = await supabase.storage
         .from(bucket)

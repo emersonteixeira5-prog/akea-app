@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Product } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
@@ -28,6 +29,7 @@ export function CatalogoScreen({ navigation }: Props) {
   const [newPrice, setNewPrice] = useState('');
   const [newPhotoUrl, setNewPhotoUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [trocandoFotoId, setTrocandoFotoId] = useState<string | null>(null);
   const { pickAndUpload, uploading: uploadingPhoto } = useImageUpload('product-photos');
 
   useEffect(() => {
@@ -40,14 +42,14 @@ export function CatalogoScreen({ navigation }: Props) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
 
-    const { data: brandData } = await supabase.from('brands').select('id').eq('owner_id', userData.user.id).maybeSingle();
-    if (!brandData) {
+    const { marca } = await buscarMarcaAtual('id');
+    if (!marca) {
       setLoading(false);
       return;
     }
-    setBrandId(brandData.id);
+    setBrandId(marca.id);
 
-    const { data } = await supabase.from('products').select('*').eq('brand_id', brandData.id).order('created_at', { ascending: false });
+    const { data } = await supabase.from('products').select('*').eq('brand_id', marca.id).order('created_at', { ascending: false });
     if (data) setProducts(data as Product[]);
     setLoading(false);
   }
@@ -83,6 +85,28 @@ export function CatalogoScreen({ navigation }: Props) {
       showAlert(t('saveFailedTitle'), String(err?.message ?? err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  // Trocar a foto de um produto já publicado. Faltava: a foto só podia ser
+  // escolhida no formulário de criação, então uma foto ruim — ou que subiu
+  // cortada — ficava para sempre na vitrine do usuário, sem conserto pelo app.
+  async function handleReplacePhoto(product: Product) {
+    if (trocandoFotoId) return;
+    setTrocandoFotoId(product.id);
+    try {
+      const url = await pickAndUpload(brandId ?? 'products');
+      if (!url) return;
+
+      const { error } = await supabase.from('products').update({ photo_url: url }).eq('id', product.id);
+      if (error) {
+        showAlert(t('saveFailedTitle'), error.message);
+        return;
+      }
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, photo_url: url } : p)));
+      showAlert(t('success'), t('productPhotoUpdated'));
+    } finally {
+      setTrocandoFotoId(null);
     }
   }
 
@@ -156,16 +180,24 @@ export function CatalogoScreen({ navigation }: Props) {
         ) : (
           filtered.map((product) => (
             <View key={product.id} style={styles.productCard}>
-              <View style={styles.productImage}>
-                {product.photo_url ? (
+              <Pressable
+                style={styles.productImage}
+                onPress={() => handleReplacePhoto(product)}
+                disabled={trocandoFotoId !== null}
+                accessibilityLabel={t('changePhoto')}
+              >
+                {trocandoFotoId === product.id ? (
+                  <ActivityIndicator color={colors.secondary} size="small" />
+                ) : product.photo_url ? (
                   <Image source={{ uri: product.photo_url }} style={{ width: 54, height: 54, borderRadius: radius.md }} />
                 ) : (
                   <Feather name="image" size={22} color={colors.border} />
                 )}
-              </View>
+              </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={styles.productName}>{product.name}</Text>
                 <Text style={styles.productPrice}>{formatReais(product.price_cents)}</Text>
+                <Text style={styles.productPhotoHint}>{t('tapPhotoToChange')}</Text>
               </View>
               <View style={[styles.statusBadge, product.status === 'sold' && styles.statusBadgeSold]}>
                 <Text style={[styles.statusText, product.status === 'sold' && styles.statusTextSold]}>
@@ -206,6 +238,7 @@ const styles = StyleSheet.create({
   photoPickerText: { fontSize: 12, color: colors.secondary, opacity: 0.7 },
   productName: { fontSize: 13, fontWeight: '500', color: colors.secondary },
   productPrice: { fontSize: 13, fontWeight: '600', color: colors.secondary, marginTop: 2 },
+  productPhotoHint: { fontSize: 10, color: colors.secondary, opacity: 0.5, marginTop: 2 },
   statusBadge: { backgroundColor: colors.successBg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   statusBadgeSold: { backgroundColor: colors.surfaceMuted },
   statusText: { fontSize: 10, fontWeight: '600', color: colors.success },

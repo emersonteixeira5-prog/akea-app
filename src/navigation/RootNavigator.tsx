@@ -8,6 +8,7 @@ import { AuthStack } from '@/navigation/AuthStack';
 import { UserRootStack } from '@/navigation/UserRootStack';
 import { BrandRootStack } from '@/navigation/BrandRootStack';
 import { CompletarPerfilMarcaScreen } from '@/screens/brand/CompletarPerfilMarcaScreen';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 
 // Vídeos demo rotativos para marcas que ainda não subiram um vídeo próprio.
 
@@ -57,12 +58,12 @@ export function RootNavigator() {
       setAccountType(type);
 
       if (type === 'brand') {
-        const { data: brandData } = await supabase
-          .from('brands')
-          .select('id, pickup_address, video_url')
-          .eq('owner_id', userId)
-          .maybeSingle();
-        setBrandNeedsCompletion(!brandData?.pickup_address);
+        // Pelo helper: com mais de uma marca no mesmo dono, a consulta antiga
+        // devolvia erro e brandData null — e o app passava a achar que o perfil
+        // da marca estava incompleto, prendendo a conta na tela de "Completar
+        // perfil" para sempre, sem acesso nenhum às abas da marca.
+        const { marca } = await buscarMarcaAtual('id, pickup_address, video_url');
+        setBrandNeedsCompletion(!marca?.pickup_address);
       }
     }
     setLoading(false);
