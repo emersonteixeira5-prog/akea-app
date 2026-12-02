@@ -54,6 +54,12 @@
         "projectId": "d9ac929f-1326-4341-b75b-fdf38bb41b73"
       }
     },
-    "owner": "botsan"
+    "owner": "botsan",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d9ac929f-1326-4341-b75b-fdf38bb41b73"
+    }
   }
 }
