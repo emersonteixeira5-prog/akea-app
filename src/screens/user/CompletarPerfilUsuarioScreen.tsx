@@ -5,6 +5,7 @@ import { colors, radius } from '@/constants/theme';
 import { AuthScreenLayout } from '@/components/AuthScreenLayout';
 import { supabase } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { useLanguage } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { UserRootStackParamList } from '@/navigation/UserRootStack';
@@ -17,7 +18,13 @@ export function CompletarPerfilUsuarioScreen({ navigation }: Props) {
   const [city, setCity] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const { pickAndUpload, uploading: uploadingAvatar } = useImageUpload('avatars');
+  const [menuFoto, setMenuFoto] = useState(false);
+  const { pickAndUpload, takeAndUpload, uploading: uploadingAvatar } = useImageUpload('avatars');
+
+  async function handleAvatarUpload(origem: OrigemDaFoto) {
+    const url = origem === 'camera' ? await takeAndUpload('avatars') : await pickAndUpload('avatars');
+    if (url) setAvatarUrl(url);
+  }
 
   async function handleSave() {
     setLoading(true);
@@ -52,10 +59,7 @@ export function CompletarPerfilUsuarioScreen({ navigation }: Props) {
       <View style={styles.avatarWrapper}>
         <Pressable
           style={styles.avatarCircle}
-          onPress={async () => {
-            const url = await pickAndUpload('avatars');
-            if (url) setAvatarUrl(url);
-          }}
+          onPress={() => setMenuFoto(true)}
           disabled={uploadingAvatar}
         >
           {avatarUrl ? (
@@ -68,6 +72,12 @@ export function CompletarPerfilUsuarioScreen({ navigation }: Props) {
         </Pressable>
         <Text style={styles.avatarLabel}>{avatarUrl ? t('changePhoto') : t('addPhotoOptional')}</Text>
       </View>
+
+      <EscolherFotoModal
+        visivel={menuFoto}
+        onEscolher={handleAvatarUpload}
+        onFechar={() => setMenuFoto(false)}
+      />
 
       <View style={styles.card}>
         <Text style={styles.label}>{t('addressCity')}</Text>

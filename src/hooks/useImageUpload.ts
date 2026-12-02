@@ -1,12 +1,56 @@
 import { useState } from 'react';
+import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import {  } from 'react-native';
 import { supabase, type ImageBucket } from '@/services/supabase';
 import { showAlert } from '@/utils/alert';
 
+/** Teto do bucket de imagem, o mesmo de 0008_storage_politicas.sql. */
+const TETO_BYTES = 10 * 1024 * 1024;
+
+/** Mesmas opções para câmera e galeria: a pessoa enquadra a foto nas duas. */
+const OPCOES = {
+  mediaTypes: ImagePicker.MediaTypeOptions.Images,
+  allowsEditing: true,
+  quality: 0.8,
+};
+
 /**
- * Abre a galeria, faz upload para o bucket indicado do Supabase Storage
- * e retorna a URL pública do arquivo.
+ * Extensão do arquivo, nesta ordem: nome do arquivo, mimeType, e só então a
+ * URI.
+ *
+ * A URI não serve sozinha. Na web ela é um blob URL
+ * (`blob:http://localhost:8081/5f2e…`) e não tem ponto nenhum depois do host,
+ * então o `uri.split('.').pop()` de antes devolvia a URL INTEIRA como se
+ * fosse a extensão — o caminho ia para o Storage com um nome impossível. Na
+ * câmera do iOS acontece algo parecido: a URI é um arquivo temporário cujo
+ * nome nem sempre traz extensão.
+ *
+ * Isso nunca apareceu antes porque nenhum upload do app chegava ao Storage
+ * até as políticas do 0008 existirem — toda tentativa parava antes, na RLS.
+ */
+function extensaoDe(asset: ImagePicker.ImagePickerAsset): string {
+  const doNome = asset.fileName?.includes('.')
+    ? asset.fileName.split('.').pop()?.toLowerCase()
+    : undefined;
+  const doMime = asset.mimeType?.startsWith('image/')
+    ? asset.mimeType.slice('image/'.length).toLowerCase()
+    : undefined;
+  const daUri = asset.uri.split('.').pop()?.toLowerCase();
+  // Uma extensão de verdade é curta e só tem letras e números; qualquer coisa
+  // fora disso é pedaço de URL ou de base64 e é descartada aqui.
+  const plausivel = (e?: string) => (e && /^[a-z0-9]{1,5}$/.test(e) ? e : undefined);
+
+  const ext = plausivel(doNome) ?? plausivel(doMime) ?? plausivel(daUri) ?? 'jpg';
+  return ext === 'jpeg' ? 'jpg' : ext;
+}
+
+/**
+ * Faz upload de uma imagem para o bucket indicado do Supabase Storage e
+ * devolve a URL pública.
+ *
+ * Duas portas de entrada, a mesma subida: `takeAndUpload` abre a câmera e
+ * `pickAndUpload` abre a galeria. Quem chama escolhe — o menu com as duas
+ * opções é o componente EscolherFotoModal.
  *
  * A lista de buckets vive em services/supabase.ts, junto do cliente, porque
  * o upload de vídeo também precisa dela. `ImageBucket` exclui `Videos`.
@@ -14,25 +58,7 @@ import { showAlert } from '@/utils/alert';
 export function useImageUpload(bucket: ImageBucket) {
   const [uploading, setUploading] = useState(false);
 
-  async function pickAndUpload(folder = 'uploads'): Promise<string | null> {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      showAlert('Permissão necessária', 'Precisamos de acesso à galeria para selecionar fotos.');
-      return null;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 0.8,
-    });
-
-    if (result.canceled || result.assets.length === 0) return null;
-
-    const asset = result.assets[0];
-
-    // Mesmo motivo do vídeo: o bucket de imagem recusa acima de 10 MB.
-    const TETO_BYTES = 10 * 1024 * 1024;
+  async function enviar(asset: ImagePicker.ImagePickerAsset, folder: string): Promise<string | null> {
     if (asset.fileSize && asset.fileSize > TETO_BYTES) {
       showAlert(
         'Imagem muito grande',
@@ -67,8 +93,7 @@ export function useImageUpload(bucket: ImageBucket) {
         return null;
       }
 
-      const ext = (asset.uri.split('.').pop() ?? 'jpg').toLowerCase();
-      const path = `${userId}/${folder}/${Date.now()}.${ext}`;
+      const path = `${userId}/${folder}/${Date.now()}.${extensaoDe(asset)}`;
 
       const { error: uploadError } = await supabase.storage
         .from(bucket)
@@ -92,5 +117,41 @@ export function useImageUpload(bucket: ImageBucket) {
     }
   }
 
-  return { pickAndUpload, uploading };
+  /** Abre a galeria. */
+  async function pickAndUpload(folder = 'uploads'): Promise<string | null> {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      showAlert('Permissão necessária', 'Precisamos de acesso à galeria para selecionar fotos.');
+      return null;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync(OPCOES);
+    if (result.canceled || !result.assets?.[0]) return null;
+    return enviar(result.assets[0], folder);
+  }
+
+  /** Abre a câmera. */
+  async function takeAndUpload(folder = 'uploads'): Promise<string | null> {
+    // Na web não há o que pedir: a permissão do expo-image-picker sempre volta
+    // 'granted' e o launchCameraAsync só marca capture="camera" num
+    // <input type="file">. No navegador do celular isso abre a câmera; no
+    // desktop, onde não há câmera para abrir, cai no seletor de arquivo
+    // comum — a pessoa ainda consegue mandar a foto, só não tira na hora.
+    if (Platform.OS !== 'web') {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        showAlert(
+          'Permissão necessária',
+          'Precisamos de acesso à câmera para tirar a foto. Você pode liberar nos ajustes do aparelho.',
+        );
+        return null;
+      }
+    }
+
+    const result = await ImagePicker.launchCameraAsync(OPCOES);
+    if (result.canceled || !result.assets?.[0]) return null;
+    return enviar(result.assets[0], folder);
+  }
+
+  return { pickAndUpload, takeAndUpload, uploading };
 }

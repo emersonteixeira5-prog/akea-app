@@ -5,6 +5,7 @@ import { colors, radius } from '@/constants/theme';
 import { AuthScreenLayout } from '@/components/AuthScreenLayout';
 import { supabase } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { buscarMarcaAtual } from '@/services/marcaAtual';
 import { CATEGORY_OPTIONS, CATEGORY_LABEL_KEYS } from '@/constants/categories';
 import { useLanguage } from '@/i18n';
@@ -20,16 +21,20 @@ export function CompletarPerfilMarcaScreen({ onDone }: { onDone: () => void }) {
   const [categories, setCategories] = useState<string[]>([]);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const { pickAndUpload, uploading } = useImageUpload('Logos');
+  const [menuFoto, setMenuFoto] = useState(false);
+  const { pickAndUpload, takeAndUpload, uploading } = useImageUpload('Logos');
 
   function toggleCategory(cat: string) {
     setCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]));
   }
 
-  async function handleLogoUpload() {
+  async function handleLogoUpload(origem: OrigemDaFoto) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
-    const url = await pickAndUpload(userData.user.id);
+    const url =
+      origem === 'camera'
+        ? await takeAndUpload(userData.user.id)
+        : await pickAndUpload(userData.user.id);
     if (url) setLogoUrl(url);
   }
 
@@ -99,7 +104,7 @@ export function CompletarPerfilMarcaScreen({ onDone }: { onDone: () => void }) {
       </View>
 
       <View style={styles.logoWrapper}>
-        <Pressable style={styles.logoCircle} onPress={handleLogoUpload} disabled={uploading}>
+        <Pressable style={styles.logoCircle} onPress={() => setMenuFoto(true)} disabled={uploading}>
           {logoUrl ? (
             <Image source={{ uri: logoUrl }} style={styles.logoImage} />
           ) : uploading ? (
@@ -110,6 +115,12 @@ export function CompletarPerfilMarcaScreen({ onDone }: { onDone: () => void }) {
         </Pressable>
         <Text style={styles.logoLabel}>{logoUrl ? t('changeLogo') : t('addBrandLogo')}</Text>
       </View>
+
+      <EscolherFotoModal
+        visivel={menuFoto}
+        onEscolher={handleLogoUpload}
+        onFechar={() => setMenuFoto(false)}
+      />
 
       <View style={styles.card}>
         <Text style={styles.label}>{t('instagramLabel')}</Text>
