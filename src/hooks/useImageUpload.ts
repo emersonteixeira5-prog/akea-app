@@ -3,13 +3,20 @@ import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase, type ImageBucket } from '@/services/supabase';
 import { showAlert } from '@/utils/alert';
+import { lerBytes, MINIMO_PLAUSIVEL_BYTES } from '@/utils/lerArquivo';
 
 /** Teto do bucket de imagem, o mesmo de 0008_storage_politicas.sql. */
 const TETO_BYTES = 10 * 1024 * 1024;
 
-/** Mesmas opções para câmera e galeria: a pessoa enquadra a foto nas duas. */
-const OPCOES = {
-  mediaTypes: ImagePicker.MediaTypeOptions.Images,
+/**
+ * Mesmas opções para câmera e galeria: a pessoa enquadra a foto nas duas.
+ *
+ * `mediaTypes` vai como lista, e não como `MediaTypeOptions.Images`: a forma
+ * antiga está depreciada no expo-image-picker 57 e avisa no console a cada
+ * abertura da câmera. Some numa versão futura.
+ */
+const OPCOES: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images'],
   allowsEditing: true,
   quality: 0.8,
 };
@@ -82,37 +89,27 @@ export function useImageUpload(bucket: ImageBucket) {
         return null;
       }
 
-      const response = await fetch(asset.uri);
-      const bruto = await response.blob();
+      const bytes = await lerBytes(asset.uri);
 
-      // blob vazio acontece quando o fetch de file:// falha no Android: sem
-      // esta checagem o upload "dá certo" e grava um arquivo de 0 byte, que
-      // depois aparece como imagem quebrada no app do usuário.
-      if (!bruto.size) {
+      // Tamanho implausível é leitura que falhou sem avisar — ver o comentário
+      // do "File not found" em utils/lerArquivo.ts. Publicar isso deixaria uma
+      // imagem quebrada no perfil, com o app dizendo que deu certo.
+      if (bytes.byteLength < MINIMO_PLAUSIVEL_BYTES) {
         showAlert('Falha no upload', 'Não foi possível ler o arquivo escolhido. Tente novamente.');
         return null;
       }
 
-      // O tipo tem de estar NO BLOB, não só na opção `contentType`.
-      //
-      // Quando o corpo é um Blob, o supabase-js monta um FormData e manda
-      // multipart — e aí o `contentType` das opções é ignorado: quem decide é
-      // o tipo que o próprio Blob carrega. O blob que volta do fetch de uma
-      // uri blob:/file: costuma vir sem tipo, e o padrão do navegador para
-      // uma entrada de FormData sem tipo é `text/plain`.
-      //
-      // Não é teoria: a primeira logo enviada pelo app (02/12) está gravada
-      // no Storage como text/plain, sendo um JPEG. Aparece no app porque o
-      // navegador adivinha pelo conteúdo, mas qualquer lugar que respeite o
-      // tipo declarado trata a imagem como arquivo de texto.
-      const tipo = asset.mimeType || bruto.type || 'image/jpeg';
-      const blob = bruto.type === tipo ? bruto : new Blob([bruto], { type: tipo });
-
+      // Mandar BYTES, e não um Blob, é o que faz o `contentType` valer.
+      // Com um Blob o supabase-js monta um FormData e manda multipart, e aí
+      // quem decide o tipo é o Blob, não a opção — um blob sem tipo vira
+      // `text/plain`, que foi como a primeira logo (02/12, 21:56) ficou
+      // gravada no Storage, sendo um JPEG. Com bytes o cabeçalho é nosso.
+      const tipo = asset.mimeType || 'image/jpeg';
       const path = `${userId}/${folder}/${Date.now()}.${extensaoDe(asset)}`;
 
       const { error: uploadError } = await supabase.storage
         .from(bucket)
-        .upload(path, blob, {
+        .upload(path, bytes, {
           contentType: tipo,
           upsert: true,
         });

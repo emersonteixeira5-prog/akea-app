@@ -12,6 +12,7 @@ import type { TranslationKey } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { BrandRootStackParamList } from '@/navigation/BrandRootStack';
 import { showAlert } from '@/utils/alert';
+import { lerBytes, MINIMO_PLAUSIVEL_BYTES } from '@/utils/lerArquivo';
 
 type Props = NativeStackScreenProps<BrandRootStackParamList, 'GerenciarProducao'>;
 
@@ -116,15 +117,14 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
     let photoUrl: string | null = null;
     if (photoUri) {
       try {
-        const resp = await fetch(photoUri);
-        const bruto = await resp.blob();
-        if (!bruto.size) throw new Error('Não foi possível ler a foto escolhida.');
-
-        // O tipo precisa estar no Blob, não só na opção `contentType`: com um
-        // Blob o supabase-js manda multipart e o contentType das opções é
-        // ignorado — vale o tipo do Blob, que vem vazio do fetch e acaba
-        // gravado como text/plain. Mesmo motivo explicado em useImageUpload.
-        const blob = bruto.type === 'image/jpeg' ? bruto : new Blob([bruto], { type: 'image/jpeg' });
+        // Pelo utils/lerArquivo, e não por fetch: no aparelho o fetch de uma
+        // uri file:// devolve "File not found" como corpo de sucesso, e esses
+        // 14 bytes iam para o Storage no lugar da foto. Mandar bytes crus
+        // também é o que faz o `contentType` abaixo valer de verdade.
+        const bytes = await lerBytes(photoUri);
+        if (bytes.byteLength < MINIMO_PLAUSIVEL_BYTES) {
+          throw new Error('Não foi possível ler a foto escolhida.');
+        }
 
         // A primeira pasta precisa ser o id do usuário logado — é a condição
         // das políticas do Storage (0008_storage_politicas.sql). Esta tela
@@ -137,7 +137,7 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
         const path = `${userId}/stages/${orderId}/${Date.now()}.jpg`;
         const { error: uploadError } = await supabase.storage
           .from(BUCKET_ETAPAS)
-          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+          .upload(path, bytes, { upsert: true, contentType: 'image/jpeg' });
 
         if (uploadError) {
           setPosting(false);
