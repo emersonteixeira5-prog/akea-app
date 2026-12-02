@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Brand } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { useLanguage } from '@/i18n';
 import type { TranslationKey } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -34,7 +35,8 @@ export function RegistrarDoacaoScreen({ navigation }: Props) {
   const [donationPhotoUrl, setDonationPhotoUrl] = useState<string | null>(null);
   const [loadingBrands, setLoadingBrands] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const { pickAndUpload, uploading: uploadingPhoto } = useImageUpload('donation-photos');
+  const [menuFoto, setMenuFoto] = useState(false);
+  const { pickAndUpload, takeAndUpload, uploading: uploadingPhoto } = useImageUpload('donation-photos');
 
   useEffect(() => {
     loadBrands();
@@ -48,6 +50,14 @@ export function RegistrarDoacaoScreen({ navigation }: Props) {
       if (data.length > 0) setSelectedBrandId(data[0].id);
     }
     setLoadingBrands(false);
+  }
+
+  async function handleEscolherFoto(origem: OrigemDaFoto) {
+    // A pasta e o ponto de coleta escolhido, nao o usuario: o id do usuario
+    // ja entra na frente do caminho dentro do useImageUpload.
+    const pasta = selectedBrandId ?? 'donations';
+    const url = origem === 'camera' ? await takeAndUpload(pasta) : await pickAndUpload(pasta);
+    if (url) setDonationPhotoUrl(url);
   }
 
   function toggleMaterial(material: string) {
@@ -166,14 +176,7 @@ export function RegistrarDoacaoScreen({ navigation }: Props) {
         </View>
 
         <Text style={styles.label}>{t('photoOptional')}</Text>
-        <Pressable
-          style={styles.photoBox}
-          onPress={async () => {
-            const url = await pickAndUpload(selectedBrandId ?? 'donations');
-            if (url) setDonationPhotoUrl(url);
-          }}
-          disabled={uploadingPhoto}
-        >
+        <Pressable style={styles.photoBox} onPress={() => setMenuFoto(true)} disabled={uploadingPhoto}>
           {donationPhotoUrl ? (
             <Image source={{ uri: donationPhotoUrl }} style={styles.photoPreview} />
           ) : uploadingPhoto ? (
@@ -185,6 +188,12 @@ export function RegistrarDoacaoScreen({ navigation }: Props) {
             </>
           )}
         </Pressable>
+
+        <EscolherFotoModal
+          visivel={menuFoto}
+          onEscolher={handleEscolherFoto}
+          onFechar={() => setMenuFoto(false)}
+        />
       </ScrollView>
 
       <View style={styles.bottomBar}>

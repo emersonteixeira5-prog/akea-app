@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Donation } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { useLanguage } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { BrandRootStackParamList } from '@/navigation/BrandRootStack';
@@ -34,7 +35,8 @@ export function PostarResultadoScreen({ route, navigation }: Props) {
   const [resultPhotoUrl, setResultPhotoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
-  const { pickAndUpload, uploading: uploadingPhoto } = useImageUpload('result-photos');
+  const [menuFoto, setMenuFoto] = useState(false);
+  const { pickAndUpload, takeAndUpload, uploading: uploadingPhoto } = useImageUpload('result-photos');
 
   useEffect(() => {
     loadDonation();
@@ -48,6 +50,12 @@ export function PostarResultadoScreen({ route, navigation }: Props) {
   }
 
   const pointsToAward = donation ? POINTS_BY_QUANTITY[donation.quantity_estimate] : 0;
+
+  async function handleEscolherFoto(origem: OrigemDaFoto) {
+    const url =
+      origem === 'camera' ? await takeAndUpload(donationId) : await pickAndUpload(donationId);
+    if (url) setResultPhotoUrl(url);
+  }
 
   async function handlePublish() {
     if (!donation) return;
@@ -128,14 +136,7 @@ export function PostarResultadoScreen({ route, navigation }: Props) {
         </View>
 
         <Text style={styles.label}>{t('finalProductPhoto')}</Text>
-        <Pressable
-          style={styles.photoBox}
-          onPress={async () => {
-            const url = await pickAndUpload(donationId);
-            if (url) setResultPhotoUrl(url);
-          }}
-          disabled={uploadingPhoto}
-        >
+        <Pressable style={styles.photoBox} onPress={() => setMenuFoto(true)} disabled={uploadingPhoto}>
           {resultPhotoUrl ? (
             <Image source={{ uri: resultPhotoUrl }} style={styles.photoPreview} />
           ) : uploadingPhoto ? (
@@ -147,6 +148,12 @@ export function PostarResultadoScreen({ route, navigation }: Props) {
             </>
           )}
         </Pressable>
+
+        <EscolherFotoModal
+          visivel={menuFoto}
+          onEscolher={handleEscolherFoto}
+          onFechar={() => setMenuFoto(false)}
+        />
 
         <View style={styles.card}>
           <Text style={styles.label}>{t('productName')}</Text>
