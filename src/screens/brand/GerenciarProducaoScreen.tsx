@@ -117,8 +117,14 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
     if (photoUri) {
       try {
         const resp = await fetch(photoUri);
-        const blob = await resp.blob();
-        if (!blob.size) throw new Error('Não foi possível ler a foto escolhida.');
+        const bruto = await resp.blob();
+        if (!bruto.size) throw new Error('Não foi possível ler a foto escolhida.');
+
+        // O tipo precisa estar no Blob, não só na opção `contentType`: com um
+        // Blob o supabase-js manda multipart e o contentType das opções é
+        // ignorado — vale o tipo do Blob, que vem vazio do fetch e acaba
+        // gravado como text/plain. Mesmo motivo explicado em useImageUpload.
+        const blob = bruto.type === 'image/jpeg' ? bruto : new Blob([bruto], { type: 'image/jpeg' });
 
         // A primeira pasta precisa ser o id do usuário logado — é a condição
         // das políticas do Storage (0008_storage_politicas.sql). Esta tela
