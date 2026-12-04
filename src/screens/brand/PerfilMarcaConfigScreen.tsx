@@ -14,6 +14,7 @@ import { useLanguage, type TranslationKey } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
+import { apagarMidiaPelaUrl } from '@/services/midia';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'PerfilTab'>;
 
@@ -111,6 +112,11 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
   async function handleChangeLogo(origem: OrigemDaFoto) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user || !brand) return;
+
+    // Guardado antes do upload: o nome do arquivo de imagem é um carimbo de
+    // tempo, então o logo novo nunca sobrescreve o antigo.
+    const logoAntigo = brand.logo_url;
+
     const url = origem === 'camera' ? await tirarLogo(brand.id) : await pickLogo(brand.id);
     if (!url) return;
     const { error } = await supabase.from('brands').update({ logo_url: url }).eq('id', brand.id);
@@ -120,10 +126,20 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
     }
     setBrand((prev) => (prev ? { ...prev, logo_url: url } : prev));
     showAlert(t('success'), t('logoUpdateSuccess'));
+
+    void apagarMidiaPelaUrl('Logos', logoAntigo, url);
   }
 
   async function handleChangeVideo() {
     if (!brand) return;
+
+    // O vídeo vai para caminho fixo e o upsert sobrescreve, então trocar um
+    // mp4 por outro mp4 não deixa lixo — e aí apagarMidiaPelaUrl não faz
+    // nada, porque reconhece que é o mesmo objeto. O caso que importa é
+    // trocar a EXTENSÃO: um .mov depois de um .mp4 são dois arquivos, e sem
+    // isto o primeiro ficaria ocupando espaço para sempre.
+    const videoAntigo = brand.video_url;
+
     const url = await pickVideo(brand.id);
     if (!url) return;
     const { error } = await supabase.from('brands').update({ video_url: url }).eq('id', brand.id);
@@ -133,6 +149,8 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
     }
     setBrand((prev) => (prev ? { ...prev, video_url: url } : prev));
     showAlert(t('success'), t('videoUpdateSuccess'));
+
+    void apagarMidiaPelaUrl('Videos', videoAntigo, url);
   }
 
   async function handleSignOut() {

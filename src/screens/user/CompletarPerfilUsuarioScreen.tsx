@@ -5,6 +5,7 @@ import { colors, radius } from '@/constants/theme';
 import { AuthScreenLayout } from '@/components/AuthScreenLayout';
 import { supabase } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { apagarMidiaPelaUrl } from '@/services/midia';
 import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { useLanguage } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -22,8 +23,14 @@ export function CompletarPerfilUsuarioScreen({ navigation }: Props) {
   const { pickAndUpload, takeAndUpload, uploading: uploadingAvatar } = useImageUpload('avatars');
 
   async function handleAvatarUpload(origem: OrigemDaFoto) {
+    // Aqui a foto sobe antes de existir registro apontando para ela, então
+    // trocar de ideia duas vezes deixaria dois arquivos no bucket sem dono.
+    const descartada = avatarUrl;
     const url = origem === 'camera' ? await takeAndUpload('avatars') : await pickAndUpload('avatars');
-    if (url) setAvatarUrl(url);
+    if (url) {
+      setAvatarUrl(url);
+      void apagarMidiaPelaUrl('avatars', descartada, url);
+    }
   }
 
   async function handleSave() {
