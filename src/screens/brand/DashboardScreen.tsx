@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { useLanguage, type TranslationKey } from '@/i18n';
@@ -7,7 +7,6 @@ import { supabase, type Brand } from '@/services/supabase';
 import { buscarMarcaAtual } from '@/services/marcaAtual';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
-import type { BrandRootNavigation } from '@/navigation/BrandRootStack';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'DashboardTab'>;
 
@@ -15,7 +14,6 @@ const COMMISSION_RATE = 0.1;
 
 type ActivityItem = {
   id: string;
-  kind: 'order' | 'donation';
   label: string;
   subtitle: string;
   amountCents?: number;
@@ -39,7 +37,6 @@ export function DashboardScreen({ navigation }: Props) {
   const { t } = useLanguage();
   const [brand, setBrand] = useState<Brand | null>(null);
   const [salesCents, setSalesCents] = useState(0);
-  const [pendingDonations, setPendingDonations] = useState(0);
   const [activeProducts, setActiveProducts] = useState(0);
   const [followers, setFollowers] = useState(0);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
@@ -65,41 +62,29 @@ export function DashboardScreen({ navigation }: Props) {
 
     const firstDayOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
 
-    const [ordersRes, pendingRes, productsRes, followersRes, recentOrdersRes, recentDonationsRes] = await Promise.all([
+    const [ordersRes, productsRes, followersRes, recentOrdersRes] = await Promise.all([
       supabase.from('orders').select('total_cents').eq('brand_id', brandId).gte('created_at', firstDayOfMonth).in('status', ['paid', 'ready', 'completed']),
-      supabase.from('donations').select('id', { count: 'exact', head: true }).eq('brand_id', brandId).in('status', ['registered', 'received']),
       supabase.from('products').select('id', { count: 'exact', head: true }).eq('brand_id', brandId).eq('status', 'active'),
       supabase.from('brand_followers').select('id', { count: 'exact', head: true }).eq('brand_id', brandId),
-      supabase.from('orders').select('id, total_cents, created_at').eq('brand_id', brandId).order('created_at', { ascending: false }).limit(3),
-      supabase.from('donations').select('id, status, created_at').eq('brand_id', brandId).order('created_at', { ascending: false }).limit(3),
+      supabase.from('orders').select('id, total_cents, created_at').eq('brand_id', brandId).order('created_at', { ascending: false }).limit(5),
     ]);
 
     const monthSales = (ordersRes.data ?? []).reduce((sum, o: any) => sum + o.total_cents, 0);
     setSalesCents(monthSales);
-    setPendingDonations(pendingRes.count ?? 0);
     setActiveProducts(productsRes.count ?? 0);
     setFollowers(followersRes.count ?? 0);
 
-    const orderItems: ActivityItem[] = (recentOrdersRes.data ?? []).map((o: any) => ({
-      id: `order-${o.id}`,
-      kind: 'order',
-      label: t('newOrderLabel'),
-      subtitle: timeAgo(o.created_at, t),
-      amountCents: o.total_cents,
-      createdAt: o.created_at,
-    }));
-    const donationItems: ActivityItem[] = (recentDonationsRes.data ?? []).map((d: any) => ({
-      id: `donation-${d.id}`,
-      kind: 'donation',
-      label: d.status === 'registered' ? t('donationReceivedPending') : t('donationUpdated'),
-      subtitle: timeAgo(d.created_at, t),
-      createdAt: d.created_at,
-    }));
-
-    const merged = [...orderItems, ...donationItems]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 5);
-    setActivity(merged);
+    // Antes isto misturava pedidos e doações e cortava em 5 no fim. Sem as
+    // doações, o próprio limit(5) da consulta já dá a lista certa.
+    setActivity(
+      (recentOrdersRes.data ?? []).map((o: any) => ({
+        id: `order-${o.id}`,
+        label: t('newOrderLabel'),
+        subtitle: timeAgo(o.created_at, t),
+        amountCents: o.total_cents,
+        createdAt: o.created_at,
+      })),
+    );
 
     setLoading(false);
   }
@@ -132,13 +117,6 @@ export function DashboardScreen({ navigation }: Props) {
             <Text style={styles.metricLabel}>{t('commission')}</Text>
             <Text style={styles.metricValue}>{formatReais(Math.round(salesCents * COMMISSION_RATE))}</Text>
           </View>
-          <Pressable
-            style={[styles.metricCard, styles.metricCardHighlight]}
-            onPress={() => navigation.getParent<BrandRootNavigation>()?.navigate('FilaDoacoes')}
-          >
-            <Text style={styles.metricLabelHighlight}>{t('pendingDonations')}</Text>
-            <Text style={styles.metricValueHighlight}>{pendingDonations}</Text>
-          </Pressable>
           <View style={styles.metricCard}>
             <Text style={styles.metricLabel}>{t('activeProducts')}</Text>
             <Text style={styles.metricValue}>{activeProducts}</Text>
@@ -165,16 +143,8 @@ export function DashboardScreen({ navigation }: Props) {
         ) : (
           activity.map((item) => (
             <View key={item.id} style={styles.activityCard}>
-              <View style={[styles.activityIcon, item.kind === 'order' && styles.activityIconOrder]}>
-                {item.kind === 'order' ? (
-                  <Feather name="shopping-bag" size={15} color={colors.secondary} />
-                ) : (
-                  <Image
-                    source={require('../../../assets/logo-icon.png')}
-                    style={styles.brandMark}
-                    resizeMode="contain"
-                  />
-                )}
+              <View style={[styles.activityIcon, styles.activityIconOrder]}>
+                <Feather name="shopping-bag" size={15} color={colors.secondary} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.activityLabel}>{item.label}</Text>
@@ -205,11 +175,8 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 18 },
   metricCard: { width: '47%', backgroundColor: colors.white, borderRadius: radius.lg, padding: 14 },
-  metricCardHighlight: { backgroundColor: colors.secondary },
   metricLabel: { fontSize: 10, color: colors.textMuted, marginBottom: 4 },
-  metricLabelHighlight: { fontSize: 10, color: colors.primary, opacity: 0.85, marginBottom: 4 },
   metricValue: { fontSize: 18, fontWeight: '700', color: colors.secondary },
-  metricValueHighlight: { fontSize: 18, fontWeight: '700', color: colors.primary },
   actionsRow: { flexDirection: 'row', gap: 10, marginBottom: 22 },
   actionPrimary: { flex: 1, height: 42, backgroundColor: colors.secondary, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   actionPrimaryText: { fontSize: 12, fontWeight: '500', color: colors.primary },
@@ -220,7 +187,6 @@ const styles = StyleSheet.create({
   activityCard: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.white, borderRadius: radius.md, padding: 12, marginBottom: 8 },
   activityIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   activityIconOrder: { backgroundColor: colors.primary },
-  brandMark: { width: 16, height: 16 },
   activityLabel: { fontSize: 12, fontWeight: '500', color: colors.secondary },
   activitySubtitle: { fontSize: 10, color: colors.textMuted, marginTop: 2 },
   activityAmount: { fontSize: 12, fontWeight: '600', color: colors.secondary },

@@ -7,7 +7,6 @@ import { DetalhesProdutoScreen } from '@/screens/user/DetalhesProdutoScreen';
 import { CarrinhoScreen } from '@/screens/user/CarrinhoScreen';
 import { CheckoutScreen } from '@/screens/user/CheckoutScreen';
 import { MeusPedidosScreen } from '@/screens/user/MeusPedidosScreen';
-import { MinhasDoacoesScreen } from '@/screens/user/MinhasDoacoesScreen';
 import { EnderecosScreen } from '@/screens/user/EnderecosScreen';
 import { MetodosPagamentoScreen } from '@/screens/user/MetodosPagamentoScreen';
 import { TermosScreen } from '@/screens/user/TermosScreen';
@@ -19,16 +18,12 @@ import { MarcasQueSegueScreen } from '@/screens/user/MarcasQueSegueScreen';
 
 export type UserRootStackParamList = {
   UserTabs: undefined;
-  // mantidas no tipo para os arquivos de tela não quebrarem o tsc
-  RegistrarDoacao: undefined;
-  AcompanharDoacao: { donationId: string };
   CompletarPerfil: undefined;
   PerfilMarca: { brandId: string; brandName: string };
   DetalhesProduto: { productId: string; productName: string };
   Carrinho: undefined;
   Checkout: undefined;
   MeusPedidos: undefined;
-  MinhasDoacoes: undefined;
   Enderecos: undefined;
   MetodosPagamento: undefined;
   Termos: undefined;
@@ -59,7 +54,6 @@ export function UserRootStack() {
       <Stack.Screen name="Checkout" component={CheckoutScreen} />
       <Stack.Screen name="CompletarPerfil" component={CompletarPerfilUsuarioScreen} options={{ presentation: 'modal' }} />
       <Stack.Screen name="MeusPedidos" component={MeusPedidosScreen} />
-      <Stack.Screen name="MinhasDoacoes" component={MinhasDoacoesScreen} />
       <Stack.Screen name="Enderecos" component={EnderecosScreen} />
       <Stack.Screen name="MetodosPagamento" component={MetodosPagamentoScreen} />
       <Stack.Screen name="Termos" component={TermosScreen} />

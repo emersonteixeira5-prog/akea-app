@@ -15,8 +15,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "O app precisa de acesso à galeria para você enviar fotos de produtos, doações e perfil.",
-          "cameraPermission": "O app precisa da câmera para você tirar na hora a foto do perfil, dos produtos e das doações."
+          "photosPermission": "O app precisa de acesso à galeria para você enviar fotos de produtos, do ateliê e do seu perfil.",
+          "cameraPermission": "O app precisa da câmera para você tirar na hora a foto do seu perfil, dos produtos e das etapas de produção."
         }
       ],
       "expo-font",
@@ -41,10 +41,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F9EE77"
       },
-      "package": "com.akea.modacircular",
-      "permissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
+      "package": "com.akea.modacircular"
     },
     "web": {
       "favicon": "./assets/favicon.png"

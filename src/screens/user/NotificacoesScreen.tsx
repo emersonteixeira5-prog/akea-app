@@ -13,24 +13,17 @@ const STORAGE_KEY = '@akea:notif_prefs';
 
 type Prefs = {
   marcas: boolean;
-  doacoes: boolean;
   promocoes: boolean;
 };
 
-const DEFAULT_PREFS: Prefs = { marcas: true, doacoes: true, promocoes: false };
+const DEFAULT_PREFS: Prefs = { marcas: true, promocoes: false };
 
-const TOGGLES: { key: keyof Prefs; icon: keyof typeof Feather.glyphMap; labelKey: 'notifBrandsLabel' | 'notifDonationsLabel' | 'notifPromoLabel'; descKey: 'notifBrandsDesc' | 'notifDonationsDesc' | 'notifPromoDesc' }[] = [
+const TOGGLES: { key: keyof Prefs; icon: keyof typeof Feather.glyphMap; labelKey: 'notifBrandsLabel' | 'notifPromoLabel'; descKey: 'notifBrandsDesc' | 'notifPromoDesc' }[] = [
   {
     key: 'marcas',
     icon: 'scissors',
     labelKey: 'notifBrandsLabel',
     descKey: 'notifBrandsDesc',
-  },
-  {
-    key: 'doacoes',
-    icon: 'refresh-cw',
-    labelKey: 'notifDonationsLabel',
-    descKey: 'notifDonationsDesc',
   },
   {
     key: 'promocoes',

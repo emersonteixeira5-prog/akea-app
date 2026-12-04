@@ -17,7 +17,8 @@ import { buscarMarcaAtual } from '@/services/marcaAtual';
  *  1. Sem sessão → AuthStack (Onboarding/Login/Cadastro)
  *  2. Sessão + account_type = 'brand' SEM pickup_address ainda → tela de
  *     completar perfil da marca, em tela cheia, sem tabs (gate obrigatório
- *     — sem ponto de coleta a marca não consegue operar)
+ *     — é o endereço que o Checkout mostra para o cliente retirar o pedido,
+ *     e sem ele a marca não consegue vender)
  *  3. Sessão + account_type = 'user' → UserRootStack
  *  4. Sessão + account_type = 'brand' (perfil já completo) → BrandRootStack
  */
