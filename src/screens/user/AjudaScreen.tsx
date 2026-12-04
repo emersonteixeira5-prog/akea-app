@@ -9,13 +9,10 @@ import { useLanguage, type TranslationKey } from '@/i18n';
 type Props = NativeStackScreenProps<UserRootStackParamList, 'Ajuda'>;
 
 const FAQ_KEYS: { qKey: TranslationKey; aKey: TranslationKey }[] = [
-  { qKey: 'faqDonationHowQ', aKey: 'faqDonationHowA' },
-  { qKey: 'faqDonationTimeQ', aKey: 'faqDonationTimeA' },
   { qKey: 'faqPointsEarnQ', aKey: 'faqPointsEarnA' },
   { qKey: 'faqPointsUseQ', aKey: 'faqPointsUseA' },
-  { qKey: 'faqBrandApprovalQ', aKey: 'faqBrandApprovalA' },
-  { qKey: 'faqDonationCancelQ', aKey: 'faqDonationCancelA' },
   { qKey: 'faqProductsOriginQ', aKey: 'faqProductsOriginA' },
+  { qKey: 'faqBrandApprovalQ', aKey: 'faqBrandApprovalA' },
   { qKey: 'faqContactBrandQ', aKey: 'faqContactBrandA' },
 ];
 

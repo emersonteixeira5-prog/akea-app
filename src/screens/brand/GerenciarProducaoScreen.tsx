@@ -23,10 +23,10 @@ type Props = NativeStackScreenProps<BrandRootStackParamList, 'GerenciarProducao'
 // Com o tipo, um bucket inexistente não compila. `ImageBucket` em vez de
 // `StorageBucket` porque é foto: assim nem o bucket de vídeo entra aqui.
 //
-// Vai para result-photos, o mesmo bucket das fotos de trabalho pronto, por
-// ser o de conteúdo mais parecido entre os que existem. Se um dia houver um
-// bucket só para etapas, basta criá-lo, acrescentá-lo a StorageBucket em
-// services/supabase.ts e trocar esta linha.
+// Vai para result-photos, que hoje é o único bucket de foto de trabalho
+// pronto — era compartilhado com a tela de Postar resultado, que saiu junto
+// com a doação. Se um dia houver um bucket só para etapas, basta criá-lo,
+// acrescentá-lo a StorageBucket em services/supabase.ts e trocar esta linha.
 const BUCKET_ETAPAS: ImageBucket = 'result-photos';
 
 // As mesmas opcoes para camera e galeria. `mediaTypes` como lista, e nao

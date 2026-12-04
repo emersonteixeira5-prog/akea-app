@@ -111,7 +111,7 @@ export function DetalhesProdutoScreen({ route, navigation }: Props) {
               style={styles.brandMark}
               resizeMode="contain"
             />
-            <Text style={styles.donatedText}>{t('donatedFabricBanner')}</Text>
+            <Text style={styles.donatedText}>{t('donatedBanner')}</Text>
           </View>
         </View>
       </ScrollView>

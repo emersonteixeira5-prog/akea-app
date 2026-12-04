@@ -91,7 +91,6 @@ export type StorageBucket =
   | 'Logos'
   | 'Videos'
   | 'product-photos'
-  | 'donation-photos'
   | 'result-photos'
   | 'avatars';
 
@@ -101,7 +100,7 @@ export type ImageBucket = Exclude<StorageBucket, 'Videos'>;
 /**
  * Tipos básicos das tabelas — vão crescer conforme o modelo de dados for
  * desenhado em detalhe. Por enquanto cobrem o que as telas já desenhadas
- * (Home, Perfil da Marca, Doação) precisam consumir.
+ * (Home, Perfil da Marca, Catálogo) precisam consumir.
  */
 export type AccountType = 'user' | 'brand';
 
@@ -140,25 +139,6 @@ export type Product = {
   is_unique_piece: boolean;
 };
 
-export type Donation = {
-  id: string;
-  user_id: string;
-  brand_id: string;
-  material_types: string[];
-  quantity_estimate: 'few_items' | 'medium_bag' | 'large_bag';
-  photo_url: string | null;
-  status:
-    | 'registered'
-    | 'received'
-    | 'evaluated'
-    | 'transforming'
-    | 'completed'
-    | 'rejected';
-  result_photo_url: string | null;
-  result_product_id: string | null;
-  points_awarded: number | null;
-  created_at: string;
-};
 export type Banner = {
   id: string;
   image_url: string;
