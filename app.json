@@ -15,7 +15,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "O app precisa de acesso à galeria para você enviar fotos de produtos, doações e perfil."
+          "photosPermission": "O app precisa de acesso à galeria para você enviar fotos de produtos, doações e perfil.",
+          "cameraPermission": "O app precisa da câmera para você tirar na hora a foto do perfil, dos produtos e das doações."
         }
       ],
       "expo-font",
@@ -53,6 +54,12 @@
         "projectId": "d9ac929f-1326-4341-b75b-fdf38bb41b73"
       }
     },
-    "owner": "botsan"
+    "owner": "botsan",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d9ac929f-1326-4341-b75b-fdf38bb41b73"
+    }
   }
 }

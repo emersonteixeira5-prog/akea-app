@@ -8,6 +8,7 @@ import { supabase } from '@/services/supabase';
 import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'EstatisticasTab'>;
 type Period = '7d' | '30d' | '90d';
@@ -48,14 +49,10 @@ export function EstatisticasScreen({ navigation }: Props) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
 
-    const { data: brandData } = await supabase
-      .from('brands')
-      .select('id')
-      .eq('owner_id', userData.user.id)
-      .maybeSingle();
-    if (!brandData) { setLoading(false); return; }
+    const { marca } = await buscarMarcaAtual('id');
+    if (!marca) { setLoading(false); return; }
 
-    const bId = brandData.id;
+    const bId = marca.id;
 
     const days = p === '7d' ? 7 : p === '30d' ? 30 : 90;
     const since = new Date();

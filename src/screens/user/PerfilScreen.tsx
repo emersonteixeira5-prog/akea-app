@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, Image, ActivityIndicator } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Profile } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { UserTabsParamList } from '@/navigation/UserTabs';
@@ -17,7 +18,8 @@ type MenuRoute = 'MeusPedidos' | 'Enderecos' | 'MetodosPagamento' | 'Notificacoe
 export function PerfilScreen({ navigation }: Props) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [email, setEmail] = useState('');
-  const { pickAndUpload, uploading: uploadingAvatar } = useImageUpload('avatars');
+  const [menuFoto, setMenuFoto] = useState(false);
+  const { pickAndUpload, takeAndUpload, uploading: uploadingAvatar } = useImageUpload('avatars');
   const { t } = useLanguage();
   const MENU_ITEMS: { icon: keyof typeof Feather.glyphMap; label: string; route?: MenuRoute }[] = [
     { icon: 'package',     label: t('myOrders'),        route: 'MeusPedidos' },
@@ -47,10 +49,13 @@ export function PerfilScreen({ navigation }: Props) {
     navigation.getParent<UserRootNavigation>()?.navigate('CompletarPerfil');
   }
 
-  async function handleChangeAvatar() {
+  async function handleChangeAvatar(origem: OrigemDaFoto) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
-    const url = await pickAndUpload(userData.user.id);
+    const url =
+      origem === 'camera'
+        ? await takeAndUpload(userData.user.id)
+        : await pickAndUpload(userData.user.id);
     if (!url) return;
 
     // Sem checar o erro, a foto subia pro Storage e a gravação no perfil
@@ -88,13 +93,23 @@ export function PerfilScreen({ navigation }: Props) {
 
       <ScrollView style={styles.scroll} contentContainerStyle={{ paddingBottom: 24 }}>
         <View style={styles.profileCard}>
-          <Pressable style={styles.avatar} onPress={handleChangeAvatar} disabled={uploadingAvatar}>
-            {profile?.avatar_url ? (
+          <Pressable style={styles.avatar} onPress={() => setMenuFoto(true)} disabled={uploadingAvatar}>
+            {/* Sem este indicador o toque não dava sinal nenhum enquanto a
+                foto subia, e a pessoa tocava de novo achando que não pegou. */}
+            {uploadingAvatar ? (
+              <ActivityIndicator color={colors.secondary} size="small" />
+            ) : profile?.avatar_url ? (
               <Image source={{ uri: profile.avatar_url }} style={styles.avatarImage} />
             ) : (
               <Feather name="user" size={24} color={colors.textMuted} />
             )}
           </Pressable>
+
+          <EscolherFotoModal
+            visivel={menuFoto}
+            onEscolher={handleChangeAvatar}
+            onFechar={() => setMenuFoto(false)}
+          />
           <View style={{ flex: 1 }}>
             <Text style={styles.profileName}>{profile?.full_name || t('noNameYet')}</Text>
             <Text style={styles.profileEmail}>{email}</Text>

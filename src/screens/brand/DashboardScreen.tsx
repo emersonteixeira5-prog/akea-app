@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { useLanguage, type TranslationKey } from '@/i18n';
 import { supabase, type Brand } from '@/services/supabase';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import type { BrandRootNavigation } from '@/navigation/BrandRootStack';
@@ -54,13 +55,13 @@ export function DashboardScreen({ navigation }: Props) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
 
-    const { data: brandData } = await supabase.from('brands').select('*').eq('owner_id', userData.user.id).maybeSingle();
-    if (!brandData) {
+    const { marca } = await buscarMarcaAtual();
+    if (!marca) {
       setLoading(false);
       return;
     }
-    setBrand(brandData as Brand);
-    const brandId = brandData.id;
+    setBrand(marca);
+    const brandId = marca.id;
 
     const firstDayOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
 

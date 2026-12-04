@@ -12,6 +12,8 @@ import type { TranslationKey } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { BrandRootStackParamList } from '@/navigation/BrandRootStack';
 import { showAlert } from '@/utils/alert';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
+import { lerBytes, MINIMO_PLAUSIVEL_BYTES } from '@/utils/lerArquivo';
 
 type Props = NativeStackScreenProps<BrandRootStackParamList, 'GerenciarProducao'>;
 
@@ -26,6 +28,15 @@ type Props = NativeStackScreenProps<BrandRootStackParamList, 'GerenciarProducao'
 // bucket só para etapas, basta criá-lo, acrescentá-lo a StorageBucket em
 // services/supabase.ts e trocar esta linha.
 const BUCKET_ETAPAS: ImageBucket = 'result-photos';
+
+// As mesmas opcoes para camera e galeria. `mediaTypes` como lista, e nao
+// `MediaTypeOptions.Images`: a forma antiga esta depreciada no
+// expo-image-picker 57 e avisa no console a cada abertura.
+const OPCOES_FOTO: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images'],
+  allowsEditing: true,
+  quality: 0.8,
+};
 
 const QUICK_CHIPS = [
   'Pedido recebido',
@@ -67,6 +78,7 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
   const [description, setDescription] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
+  const [menuFoto, setMenuFoto] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -87,17 +99,33 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
     setLoading(false);
   }
 
-  async function handlePickPhoto() {
+  // Esta tela sobe a foto por fora do useImageUpload (o upload acontece junto
+  // com a insercao da etapa, em handlePostStage), entao a camera tem de ser
+  // aberta aqui na mao -- com a mesma sequencia de permissao do hook.
+  async function handleEscolherFoto(origem: OrigemDaFoto) {
+    if (origem === 'camera') {
+      // Na web nao ha o que pedir: a permissao do expo-image-picker sempre
+      // volta 'granted' e o launchCameraAsync so marca capture num
+      // <input type="file">. Pedir aqui abriria um aviso sem motivo.
+      if (Platform.OS !== 'web') {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+          showAlert(t('permissionRequired'), t('cameraPermissionMsg'));
+          return;
+        }
+      }
+      const result = await ImagePicker.launchCameraAsync(OPCOES_FOTO);
+      if (result.canceled || result.assets.length === 0) return;
+      setPhotoUri(result.assets[0].uri);
+      return;
+    }
+
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       showAlert(t('permissionRequired'), t('galleryPermissionMsg'));
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 0.8,
-    });
+    const result = await ImagePicker.launchImageLibraryAsync(OPCOES_FOTO);
     if (result.canceled || result.assets.length === 0) return;
     setPhotoUri(result.assets[0].uri);
   }
@@ -116,12 +144,27 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
     let photoUrl: string | null = null;
     if (photoUri) {
       try {
-        const resp = await fetch(photoUri);
-        const blob = await resp.blob();
-        const path = `stages/${orderId}/${Date.now()}.jpg`;
+        // Pelo utils/lerArquivo, e não por fetch: no aparelho o fetch de uma
+        // uri file:// devolve "File not found" como corpo de sucesso, e esses
+        // 14 bytes iam para o Storage no lugar da foto. Mandar bytes crus
+        // também é o que faz o `contentType` abaixo valer de verdade.
+        const bytes = await lerBytes(photoUri);
+        if (bytes.byteLength < MINIMO_PLAUSIVEL_BYTES) {
+          throw new Error('Não foi possível ler a foto escolhida.');
+        }
+
+        // A primeira pasta precisa ser o id do usuário logado — é a condição
+        // das políticas do Storage (0008_storage_politicas.sql). Esta tela
+        // sobe por fora do useImageUpload, então a regra tem de aparecer aqui
+        // também; com `stages/...` na frente o upload volta a ser recusado.
+        const { data: sessionData } = await supabase.auth.getSession();
+        const userId = sessionData.session?.user.id;
+        if (!userId) throw new Error('Sessão expirada — faça login novamente.');
+
+        const path = `${userId}/stages/${orderId}/${Date.now()}.jpg`;
         const { error: uploadError } = await supabase.storage
           .from(BUCKET_ETAPAS)
-          .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+          .upload(path, bytes, { upsert: true, contentType: 'image/jpeg' });
 
         if (uploadError) {
           setPosting(false);
@@ -259,7 +302,7 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
               textAlignVertical="top"
             />
 
-            <Pressable style={styles.photoButton} onPress={handlePickPhoto}>
+            <Pressable style={styles.photoButton} onPress={() => setMenuFoto(true)}>
               <Feather name="camera" size={15} color={colors.secondary} />
               <Text style={styles.photoButtonText}>
                 {photoUri ? t('changePhoto') : t('addStagePhoto')}
@@ -268,6 +311,12 @@ export function GerenciarProducaoScreen({ route, navigation }: Props) {
             {photoUri ? (
               <Image source={{ uri: photoUri }} style={styles.photoPreview} resizeMode="cover" />
             ) : null}
+
+            <EscolherFotoModal
+              visivel={menuFoto}
+              onEscolher={handleEscolherFoto}
+              onFechar={() => setMenuFoto(false)}
+            />
 
             <Pressable
               style={[styles.postButton, posting && styles.postButtonDisabled]}

@@ -4,6 +4,8 @@ import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Product } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
@@ -11,6 +13,9 @@ import { showAlert } from '@/utils/alert';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'CatalogoTab'>;
 type FilterTab = 'active' | 'sold';
+
+/** A qual foto o menu de câmera/galeria se aplica quando a escolha voltar. */
+type AlvoFoto = { tipo: 'novo' } | { tipo: 'troca'; product: Product };
 
 function formatReais(cents: number) {
   return `R$ ${(cents / 100).toFixed(2)}`;
@@ -28,7 +33,14 @@ export function CatalogoScreen({ navigation }: Props) {
   const [newPrice, setNewPrice] = useState('');
   const [newPhotoUrl, setNewPhotoUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { pickAndUpload, uploading: uploadingPhoto } = useImageUpload('product-photos');
+  const [trocandoFotoId, setTrocandoFotoId] = useState<string | null>(null);
+  // Duas fotos na mesma tela usam o mesmo menu, então o alvo fica separado do
+  // "está aberto": o modal fecha antes de chamar de volta (ver
+  // EscolherFotoModal), e se o alvo morresse junto com o fechamento a escolha
+  // chegaria sem saber a qual foto se aplica.
+  const [menuFotoAberto, setMenuFotoAberto] = useState(false);
+  const [alvoFoto, setAlvoFoto] = useState<AlvoFoto | null>(null);
+  const { pickAndUpload, takeAndUpload, uploading: uploadingPhoto } = useImageUpload('product-photos');
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', loadData);
@@ -40,14 +52,14 @@ export function CatalogoScreen({ navigation }: Props) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
 
-    const { data: brandData } = await supabase.from('brands').select('id').eq('owner_id', userData.user.id).maybeSingle();
-    if (!brandData) {
+    const { marca } = await buscarMarcaAtual('id');
+    if (!marca) {
       setLoading(false);
       return;
     }
-    setBrandId(brandData.id);
+    setBrandId(marca.id);
 
-    const { data } = await supabase.from('products').select('*').eq('brand_id', brandData.id).order('created_at', { ascending: false });
+    const { data } = await supabase.from('products').select('*').eq('brand_id', marca.id).order('created_at', { ascending: false });
     if (data) setProducts(data as Product[]);
     setLoading(false);
   }
@@ -86,6 +98,48 @@ export function CatalogoScreen({ navigation }: Props) {
     }
   }
 
+  function abrirMenuFoto(alvo: AlvoFoto) {
+    setAlvoFoto(alvo);
+    setMenuFotoAberto(true);
+  }
+
+  async function enviarFoto(origem: OrigemDaFoto): Promise<string | null> {
+    const pasta = brandId ?? 'products';
+    return origem === 'camera' ? takeAndUpload(pasta) : pickAndUpload(pasta);
+  }
+
+  // A foto do produto pode vir de dois lugares: o formulário do produto novo
+  // e a troca da foto de um produto já publicado. A segunda faltava — uma
+  // foto ruim, ou que subiu cortada, ficava para sempre na vitrine do
+  // usuário, sem conserto pelo app.
+  async function handleEscolherFoto(origem: OrigemDaFoto) {
+    const alvo = alvoFoto;
+    if (!alvo) return;
+
+    if (alvo.tipo === 'novo') {
+      const url = await enviarFoto(origem);
+      if (url) setNewPhotoUrl(url);
+      return;
+    }
+
+    if (trocandoFotoId) return;
+    setTrocandoFotoId(alvo.product.id);
+    try {
+      const url = await enviarFoto(origem);
+      if (!url) return;
+
+      const { error } = await supabase.from('products').update({ photo_url: url }).eq('id', alvo.product.id);
+      if (error) {
+        showAlert(t('saveFailedTitle'), error.message);
+        return;
+      }
+      setProducts((prev) => prev.map((p) => (p.id === alvo.product.id ? { ...p, photo_url: url } : p)));
+      showAlert(t('success'), t('productPhotoUpdated'));
+    } finally {
+      setTrocandoFotoId(null);
+    }
+  }
+
   const filtered = products.filter((p) => p.status === filter);
   const activeCount = products.filter((p) => p.status === 'active').length;
   const soldCount = products.filter((p) => p.status === 'sold').length;
@@ -105,10 +159,7 @@ export function CatalogoScreen({ navigation }: Props) {
             <Text style={styles.addFormTitle}>{t('newProduct')}</Text>
             <Pressable
               style={styles.photoPickerBox}
-              onPress={async () => {
-                const url = await pickAndUpload(brandId ?? 'products');
-                if (url) setNewPhotoUrl(url);
-              }}
+              onPress={() => abrirMenuFoto({ tipo: 'novo' })}
               disabled={uploadingPhoto}
             >
               {newPhotoUrl ? (
@@ -156,16 +207,24 @@ export function CatalogoScreen({ navigation }: Props) {
         ) : (
           filtered.map((product) => (
             <View key={product.id} style={styles.productCard}>
-              <View style={styles.productImage}>
-                {product.photo_url ? (
+              <Pressable
+                style={styles.productImage}
+                onPress={() => abrirMenuFoto({ tipo: 'troca', product })}
+                disabled={trocandoFotoId !== null}
+                accessibilityLabel={t('changePhoto')}
+              >
+                {trocandoFotoId === product.id ? (
+                  <ActivityIndicator color={colors.secondary} size="small" />
+                ) : product.photo_url ? (
                   <Image source={{ uri: product.photo_url }} style={{ width: 54, height: 54, borderRadius: radius.md }} />
                 ) : (
                   <Feather name="image" size={22} color={colors.border} />
                 )}
-              </View>
+              </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={styles.productName}>{product.name}</Text>
                 <Text style={styles.productPrice}>{formatReais(product.price_cents)}</Text>
+                <Text style={styles.productPhotoHint}>{t('tapPhotoToChange')}</Text>
               </View>
               <View style={[styles.statusBadge, product.status === 'sold' && styles.statusBadgeSold]}>
                 <Text style={[styles.statusText, product.status === 'sold' && styles.statusTextSold]}>
@@ -176,6 +235,12 @@ export function CatalogoScreen({ navigation }: Props) {
           ))
         )}
       </ScrollView>
+
+      <EscolherFotoModal
+        visivel={menuFotoAberto}
+        onEscolher={handleEscolherFoto}
+        onFechar={() => setMenuFotoAberto(false)}
+      />
     </View>
   );
 }
@@ -206,6 +271,7 @@ const styles = StyleSheet.create({
   photoPickerText: { fontSize: 12, color: colors.secondary, opacity: 0.7 },
   productName: { fontSize: 13, fontWeight: '500', color: colors.secondary },
   productPrice: { fontSize: 13, fontWeight: '600', color: colors.secondary, marginTop: 2 },
+  productPhotoHint: { fontSize: 10, color: colors.secondary, opacity: 0.5, marginTop: 2 },
   statusBadge: { backgroundColor: colors.successBg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   statusBadgeSold: { backgroundColor: colors.surfaceMuted },
   statusText: { fontSize: 10, fontWeight: '600', color: colors.success },

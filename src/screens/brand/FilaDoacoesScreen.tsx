@@ -7,6 +7,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { BrandRootStackParamList } from '@/navigation/BrandRootStack';
 import { useLanguage } from '@/i18n';
 import { showAlert } from '@/utils/alert';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 
 type Props = NativeStackScreenProps<BrandRootStackParamList, 'FilaDoacoes'>;
 type FilterTab = 'pending' | 'accepted' | 'rejected';
@@ -38,11 +39,12 @@ export function FilaDoacoesScreen({ navigation }: Props) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
 
-    const { data: brandData } = await supabase.from('brands').select('id').eq('owner_id', userData.user.id).maybeSingle();
-    if (!brandData) {
+    const { marca } = await buscarMarcaAtual('id');
+    if (!marca) {
       setLoading(false);
       return;
     }
+    const brandData = marca;
 
     const { data } = await supabase
       .from('donations')

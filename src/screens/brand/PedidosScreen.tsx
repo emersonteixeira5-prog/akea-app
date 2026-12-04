@@ -8,6 +8,7 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
 import type { BrandRootNavigation } from '@/navigation/BrandRootStack';
+import { buscarMarcaAtual } from '@/services/marcaAtual';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'PedidosTab'>;
 
@@ -90,11 +91,7 @@ export function PedidosScreen({ navigation }: Props) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
 
-    const { data: brandData } = await supabase
-      .from('brands')
-      .select('id')
-      .eq('owner_id', userData.user.id)
-      .maybeSingle();
+    const { marca: brandData } = await buscarMarcaAtual('id');
 
     if (!brandData) {
       setLoading(false);
