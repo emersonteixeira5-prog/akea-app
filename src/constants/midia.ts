@@ -27,11 +27,25 @@ import type { StorageBucket } from '@/services/supabase';
  */
 export const TETO_MB: Record<StorageBucket, number> = {
   Videos: 25,
-  // Aparecem pequenos na tela (56 px no perfil, 64 px na lista de marcas),
-  // então 1 MB já é mais resolução do que qualquer aparelho mostra.
-  Logos: 1,
-  avatars: 1,
-  // Essas duas ocupam a largura da tela, daí o dobro.
+  // 2 MB em tudo que é imagem, e não menos, por um motivo medido: o
+  // expo-image-picker comprime com quality 0.8 mas NÃO redimensiona, então a
+  // saída dele depende da câmera do aparelho, não de nós. Os logos que já
+  // subiram pelo app têm 929.375, 1.003.806 e 1.048.596 bytes — o último
+  // passa de 1 MB por 20 bytes. Um teto de 1 MB cairia no meio dessa
+  // distribuição e recusaria upload de forma que, para quem está do outro
+  // lado, não tem explicação: a mesma foto passa num celular e falha noutro.
+  //
+  // 2 MB é o dobro do que se mediu, com folga para câmera melhor. Custa
+  // pouco: 20 marcas com logo e uma dúzia de produtos cada, nos 2 MB
+  // cheios, dariam 520 MB — e na prática a média observada é ~1 MB, metade
+  // disso. O que de fato pesa é vídeo, 25 MB por marca.
+  //
+  // O conserto de verdade é redimensionar antes de subir (expo-image-
+  // manipulator, ~1440 px no lado maior), e aí o arquivo fica em ~300 KB
+  // sem perda visível. É pacote nativo, então entra no próximo build, não
+  // por OTA. Até lá, o teto é este.
+  Logos: 2,
+  avatars: 2,
   'product-photos': 2,
   'result-photos': 2,
 };

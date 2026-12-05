@@ -16,8 +16,8 @@
 --
 --                      antes        agora
 --   Videos             100 MB       25 MB
---   Logos               10 MB        1 MB
---   avatars             10 MB        1 MB
+--   Logos               10 MB        2 MB
+--   avatars             10 MB        2 MB
 --   product-photos      10 MB        2 MB
 --   result-photos       10 MB        2 MB
 --
@@ -36,8 +36,17 @@
 -- armazenamento quando o app começa a ter gente olhando.
 --
 -- 25 MB cobrem o que a tela recomenda — até 60 segundos em 720p ou
--- 1080p com H.264. Logo e avatar aparecem a 56 e 64 px, então 1 MB já é
--- mais resolução do que qualquer aparelho mostra.
+-- 1080p com H.264.
+--
+-- Nas imagens o teto é 2 MB em todas, e não menos, por um motivo medido:
+-- o expo-image-picker comprime mas não redimensiona, então o tamanho da
+-- saída depende da câmera do aparelho. Os logos que já subiram pelo app
+-- têm 929.375, 1.003.806 e 1.048.596 bytes — o último passa de 1 MB por
+-- 20 bytes. Um teto de 1 MB recusaria upload de um jeito que não tem
+-- explicação para quem está do outro lado: a mesma foto passa num
+-- celular e falha noutro. 2 MB é o dobro do medido, e o conserto de
+-- verdade é redimensionar antes de subir (expo-image-manipulator), que é
+-- pacote nativo e espera o próximo build.
 --
 --
 -- ESTE ARQUIVO É A TRAVA QUE VALE
@@ -67,12 +76,8 @@ update storage.buckets
  where id = 'Videos';
 
 update storage.buckets
-   set file_size_limit = 1 * 1024 * 1024
- where id in ('Logos', 'avatars');
-
-update storage.buckets
    set file_size_limit = 2 * 1024 * 1024
- where id in ('product-photos', 'result-photos');
+ where id in ('Logos', 'avatars', 'product-photos', 'result-photos');
 
 
 -- ---------------------------------------------------------------------
@@ -80,9 +85,9 @@ update storage.buckets
 --
 -- Esperado: cinco linhas, e a coluna teto_mb exatamente assim —
 --
---   Logos             1
+--   Logos             2
 --   Videos           25
---   avatars           1
+--   avatars           2
 --   product-photos    2
 --   result-photos     2
 --
