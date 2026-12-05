@@ -4,9 +4,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase, type ImageBucket } from '@/services/supabase';
 import { showAlert } from '@/utils/alert';
 import { lerBytes, MINIMO_PLAUSIVEL_BYTES } from '@/utils/lerArquivo';
-
-/** Teto do bucket de imagem, o mesmo de 0008_storage_politicas.sql. */
-const TETO_BYTES = 10 * 1024 * 1024;
+import { erroDeTamanho } from '@/constants/midia';
+import { t } from '@/i18n';
 
 /**
  * Mesmas opções para câmera e galeria: a pessoa enquadra a foto nas duas.
@@ -66,11 +65,11 @@ export function useImageUpload(bucket: ImageBucket) {
   const [uploading, setUploading] = useState(false);
 
   async function enviar(asset: ImagePicker.ImagePickerAsset, folder: string): Promise<string | null> {
-    if (asset.fileSize && asset.fileSize > TETO_BYTES) {
-      showAlert(
-        'Imagem muito grande',
-        `Esta imagem tem ${(asset.fileSize / 1048576).toFixed(1)} MB. O limite é 10 MB.`,
-      );
+    // Primeira passada, pelo metadado do picker: barra antes de ler o
+    // arquivo do disco, que em foto grande leva um tempo visível.
+    const erroDoMetadado = erroDeTamanho(bucket, asset.fileSize);
+    if (erroDoMetadado) {
+      showAlert(t('imageTooLargeTitle'), erroDoMetadado);
       return null;
     }
 
@@ -96,6 +95,16 @@ export function useImageUpload(bucket: ImageBucket) {
       // imagem quebrada no perfil, com o app dizendo que deu certo.
       if (bytes.byteLength < MINIMO_PLAUSIVEL_BYTES) {
         showAlert('Falha no upload', 'Não foi possível ler o arquivo escolhido. Tente novamente.');
+        return null;
+      }
+
+      // Segunda passada, e é esta que vale: `asset.fileSize` não vem sempre
+      // (na web o expo-image-picker costuma deixar indefinido), e aí a
+      // checagem de cima não barrou nada. Aqui o tamanho é o dos bytes que
+      // estão prestes a subir, então não tem como escapar.
+      const erroReal = erroDeTamanho(bucket, bytes.byteLength);
+      if (erroReal) {
+        showAlert(t('imageTooLargeTitle'), erroReal);
         return null;
       }
 

@@ -5,6 +5,8 @@ import { File } from 'expo-file-system';
 import { supabase, SUPABASE_URL, type StorageBucket } from '@/services/supabase';
 import { showAlert } from '@/utils/alert';
 import { MINIMO_PLAUSIVEL_BYTES } from '@/utils/lerArquivo';
+import { erroDeTamanho } from '@/constants/midia';
+import { t } from '@/i18n';
 
 // Uma constante para os dois usos abaixo. O envio é feito na mão, por
 // XMLHttpRequest, para conseguir a barra de progresso — o que significa que
@@ -26,15 +28,12 @@ export function useVideoUpload() {
     if (result.canceled || !result.assets?.[0]) return null;
     const asset = result.assets[0];
 
-    // O bucket recusa acima de 100 MB (0008_storage_politicas.sql). Barrar aqui
-    // troca um 413 no meio do upload — depois de gastar os dados do celular —
-    // por um aviso imediato, com o mesmo número que a dica da tela promete.
-    const TETO_BYTES = 100 * 1024 * 1024;
-    if (asset.size && asset.size > TETO_BYTES) {
-      showAlert(
-        'Vídeo muito grande',
-        `Este vídeo tem ${(asset.size / 1048576).toFixed(0)} MB. O limite é 100 MB — tente um vídeo mais curto.`,
-      );
+    // O bucket recusa acima do teto (migração 0011). Barrar aqui troca um 413
+    // no meio do upload — depois de gastar os dados do celular — por um aviso
+    // imediato, com o mesmo número que a dica da tela promete.
+    const erroDoMetadado = erroDeTamanho(BUCKET_VIDEOS, asset.size);
+    if (erroDoMetadado) {
+      showAlert(t('videoTooLargeTitle'), erroDoMetadado);
       return null;
     }
 
@@ -72,6 +71,9 @@ export function useVideoUpload() {
         if (!response.ok) throw new Error(`Não foi possível ler o arquivo escolhido (${response.status}).`);
         const blob = await response.blob();
         if (blob.size < MINIMO_PLAUSIVEL_BYTES) throw new Error('Não foi possível ler o arquivo escolhido.');
+        // `asset.size` do DocumentPicker pode não vir; aqui o tamanho é certo.
+        const erroReal = erroDeTamanho(BUCKET_VIDEOS, blob.size);
+        if (erroReal) throw new Error(erroReal);
 
         await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
@@ -102,6 +104,8 @@ export function useVideoUpload() {
         const arquivo = new File(asset.uri);
         if (!arquivo.exists) throw new Error('O arquivo escolhido não foi encontrado no aparelho.');
         if (arquivo.size < MINIMO_PLAUSIVEL_BYTES) throw new Error('Não foi possível ler o arquivo escolhido.');
+        const erroReal = erroDeTamanho(BUCKET_VIDEOS, arquivo.size);
+        if (erroReal) throw new Error(erroReal);
 
         const resultado = await arquivo.upload(uploadUrl, {
           httpMethod: 'POST',
