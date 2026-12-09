@@ -1,0 +1,79 @@
+# ---------------------------------------------------------------------
+# Checagem de tipos automática.
+#
+# POR QUE ISSO EXISTE
+#
+# Até aqui o repositório não tinha verificação nenhuma. A única coisa que
+# conferia o código era `npx tsc --noEmit` rodado à mão antes de cada
+# commit — foi assim que os sete commits do PR #3 foram validados. Dava
+# certo porque alguém lembrava; nada impedia um commit que não compila de
+# chegar ao `master`.
+#
+# O `tsc` não é um detalhe de estilo neste projeto: os imports usam alias
+# (`@/...`) resolvidos pelo tsconfig, e é a checagem de tipos que pega
+# import quebrado, propriedade que não existe no tipo e consulta pedindo
+# coluna fora do schema declarado.
+#
+#
+# POR QUE SÓ O tsc
+#
+# Não há script de lint nem suíte de testes no package.json, e inventar
+# um dos dois aqui seria decidir por fora uma coisa que é escolha de
+# quem mantém o projeto. Então o check é um só, e é o que já se usava.
+#
+# O que de propósito NÃO está aqui: build de EAS e publicação de update.
+# Os dois consomem cota e exigem credenciais, e um workflow que publica a
+# cada push é jeito de publicar coisa sem querer.
+#
+# Nenhum secret é necessário. `tsc --noEmit` só lê os arquivos e não
+# executa o app, então não precisa de EXPO_PUBLIC_SUPABASE_URL nem da
+# anon key — o que importa num repositório público.
+# ---------------------------------------------------------------------
+name: CI
+
+on:
+  # `push` restrito ao master, e não em toda branch, porque branch com PR
+  # aberto dispararia push e pull_request no MESMO commit: dois checks
+  # idênticos, um deles inútil. Assim fica um check em cada PR (antes de
+  # entrar) e um no master (depois de entrar).
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+# Push seguido de push na mesma branch cancela o check anterior, que já
+# não interessa — o commit dele não é mais o topo.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tipos:
+    name: Checagem de tipos
+    runs-on: ubuntu-latest
+    # O padrão são 360 minutos. Este job leva ~2; o teto baixo evita que
+    # um travamento fique queimando minutos até o limite.
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Mesma versão maior da máquina de desenvolvimento (Node 24).
+          # Não é capricho: fixar outra versão aqui faria o CI falhar ou
+          # passar por motivo que não se reproduz localmente, e aí o
+          # check vira coisa em que não se confia.
+          node-version: '24'
+          # Guarda o cache do npm entre execuções, usando o
+          # package-lock.json como chave.
+          cache: npm
+
+      # `npm ci` e não `npm install`: instala exatamente o que está no
+      # package-lock.json e falha se o lock estiver fora de sincronia com
+      # o package.json, em vez de corrigir o lock por conta própria.
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Checar tipos
+        run: npx tsc --noEmit
