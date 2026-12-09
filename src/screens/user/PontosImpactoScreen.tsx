@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Profile } from '@/services/supabase';
-import { useLanguage } from '@/i18n';
+import { useLanguage, type Lang } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { UserTabsParamList } from '@/navigation/UserTabs';
 
@@ -17,8 +17,13 @@ type PointsTransaction = {
   order_id: string | null;
 };
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('pt-BR', {
+// O locale vem do idioma escolhido no app, não fixo em pt-BR: para quem usa
+// em espanhol o mês saía abreviado em português ("dez" em vez de "dic") no
+// meio de uma tela que o resto está traduzido.
+const LOCALE: Record<Lang, string> = { pt: 'pt-BR', es: 'es-ES' };
+
+function formatDate(iso: string, lang: Lang) {
+  return new Date(iso).toLocaleDateString(LOCALE[lang], {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -29,7 +34,7 @@ export function PontosImpactoScreen({ navigation }: Props) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [transactions, setTransactions] = useState<PointsTransaction[]>([]);
   const [loading, setLoading] = useState(true);
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', loadData);
@@ -101,7 +106,7 @@ export function PontosImpactoScreen({ navigation }: Props) {
               </View>
               <View style={styles.txBody}>
                 <Text style={styles.txReason}>{tx.reason}</Text>
-                <Text style={styles.txDate}>{formatDate(tx.created_at)}</Text>
+                <Text style={styles.txDate}>{formatDate(tx.created_at, lang)}</Text>
               </View>
               <Text style={[styles.txAmount, tx.amount < 0 && styles.txAmountNeg]}>
                 {tx.amount > 0 ? `+${tx.amount}` : String(tx.amount)}
