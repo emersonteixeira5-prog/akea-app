@@ -1,9 +1,14 @@
 -- =====================================================================
 -- logo_url das marcas parceiras
 -- =====================================================================
--- PRÉ-REQUISITO: subir os 13 arquivos de assets/marcas/ para o bucket
--- `Logos` (L maiúsculo) no painel: Storage -> Logos -> Upload files.
--- Mantenha os nomes originais — este script depende deles.
+-- HISTÓRICO, NÃO RODE: os 13 arquivos de assets/marcas/ saíram do
+-- repositório em 09/12/2026, junto com as marcas de demonstração que eles
+-- representavam. Nenhum código os usava e eles pesavam 4,3 MB em todo APK.
+-- Para recuperá-los: `git show <commit anterior>:assets/marcas/...`.
+--
+-- PRÉ-REQUISITO ORIGINAL: subir os 13 arquivos de assets/marcas/ para o
+-- bucket `Logos` (L maiúsculo) no painel: Storage -> Logos -> Upload files.
+-- Mantinha-se os nomes originais — este script dependia deles.
 --
 -- O mapeamento arquivo -> marca foi feito olhando cada imagem. Confira a
 -- consulta final: se alguma logo estiver na marca errada, é só trocar a
