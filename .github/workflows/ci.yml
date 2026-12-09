@@ -56,9 +56,12 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v4
+      # v7, e nao v4: as majors antigas sao escritas para o runtime Node 20,
+      # que o GitHub deprecou — ele ainda as executa forcando Node 24, com
+      # aviso, e um dia para de executar.
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           # Mesma versão maior da máquina de desenvolvimento (Node 24).
           # Não é capricho: fixar outra versão aqui faria o CI falhar ou
