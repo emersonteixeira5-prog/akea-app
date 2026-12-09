@@ -5,6 +5,7 @@ import { colors, radius } from '@/constants/theme';
 import { AuthScreenLayout } from '@/components/AuthScreenLayout';
 import { supabase } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { apagarMidiaPelaUrl } from '@/services/midia';
 import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { buscarMarcaAtual } from '@/services/marcaAtual';
 import { CATEGORY_OPTIONS, CATEGORY_LABEL_KEYS } from '@/constants/categories';
@@ -31,11 +32,17 @@ export function CompletarPerfilMarcaScreen({ onDone }: { onDone: () => void }) {
   async function handleLogoUpload(origem: OrigemDaFoto) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
+    // Ver a nota igual em CompletarPerfilUsuarioScreen: aqui ainda não há
+    // registro apontando para a imagem, então a descartada é lixo puro.
+    const descartado = logoUrl;
     const url =
       origem === 'camera'
         ? await takeAndUpload(userData.user.id)
         : await pickAndUpload(userData.user.id);
-    if (url) setLogoUrl(url);
+    if (url) {
+      setLogoUrl(url);
+      void apagarMidiaPelaUrl('Logos', descartado, url);
+    }
   }
 
   async function handleSubmit() {

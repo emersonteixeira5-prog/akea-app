@@ -12,10 +12,15 @@ import { buscarMarcaAtual } from '@/services/marcaAtual';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'PedidosTab'>;
 
+// Sem `quantity`: cada peca do catalogo e unica (products.is_unique_piece),
+// e finalizar_compra() insere uma linha de order_items por produto. A coluna
+// nunca existiu na tabela, e o nome do valor e price_cents, nao
+// unit_price_cents — pedir os dois aqui fazia o PostgREST responder 400
+// ("column order_items.quantity does not exist") e a tela inteira caia no
+// alerta de erro com a lista vazia, sem a marca conseguir ver pedido nenhum.
 type OrderItem = {
   id: string;
-  quantity: number;
-  unit_price_cents: number;
+  price_cents: number;
   products: { name: string } | null;
 };
 
@@ -100,7 +105,7 @@ export function PedidosScreen({ navigation }: Props) {
 
     const { data, error } = await supabase
       .from('orders')
-      .select('*, order_items(id, quantity, unit_price_cents, products(name))')
+      .select('*, order_items(id, price_cents, products(name))')
       .eq('brand_id', brandData.id)
       .order('created_at', { ascending: false });
 
@@ -185,8 +190,7 @@ export function PedidosScreen({ navigation }: Props) {
                       <Text style={styles.itemName} numberOfLines={1}>
                         {item.products?.name ?? t('product')}
                       </Text>
-                      <Text style={styles.itemQty}>x{item.quantity}</Text>
-                      <Text style={styles.itemPrice}>{formatReais(item.unit_price_cents * item.quantity)}</Text>
+                      <Text style={styles.itemPrice}>{formatReais(item.price_cents)}</Text>
                     </View>
                   ))}
                 </View>
@@ -253,7 +257,6 @@ const styles = StyleSheet.create({
   itemsList: { borderTopWidth: 0.5, borderTopColor: colors.surfaceMuted, paddingTop: 10, marginBottom: 12, gap: 6 },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   itemName: { flex: 1, fontSize: 11, color: colors.secondary },
-  itemQty: { fontSize: 11, color: colors.textMuted, width: 24, textAlign: 'right' },
   itemPrice: { fontSize: 11, fontWeight: '500', color: colors.secondary, width: 64, textAlign: 'right' },
   cardFooter: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   statusBadge: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: radius.pill },

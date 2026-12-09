@@ -10,6 +10,7 @@ import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
+import { apagarMidiaPelaUrl } from '@/services/midia';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'CatalogoTab'>;
 type FilterTab = 'active' | 'sold';
@@ -117,8 +118,14 @@ export function CatalogoScreen({ navigation }: Props) {
     if (!alvo) return;
 
     if (alvo.tipo === 'novo') {
+      // Trocar de ideia antes de salvar o produto também deixa lixo: a foto
+      // descartada já subiu e nenhum registro vai apontar para ela.
+      const fotoDescartada = newPhotoUrl;
       const url = await enviarFoto(origem);
-      if (url) setNewPhotoUrl(url);
+      if (url) {
+        setNewPhotoUrl(url);
+        void apagarMidiaPelaUrl('product-photos', fotoDescartada, url);
+      }
       return;
     }
 
@@ -135,6 +142,8 @@ export function CatalogoScreen({ navigation }: Props) {
       }
       setProducts((prev) => prev.map((p) => (p.id === alvo.product.id ? { ...p, photo_url: url } : p)));
       showAlert(t('success'), t('productPhotoUpdated'));
+
+      void apagarMidiaPelaUrl('product-photos', alvo.product.photo_url, url);
     } finally {
       setTrocandoFotoId(null);
     }

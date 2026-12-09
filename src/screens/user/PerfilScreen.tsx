@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase, type Profile } from '@/services/supabase';
 import { useImageUpload } from '@/hooks/useImageUpload';
+import { apagarMidiaPelaUrl } from '@/services/midia';
 import { EscolherFotoModal, type OrigemDaFoto } from '@/components/EscolherFotoModal';
 import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -52,6 +53,11 @@ export function PerfilScreen({ navigation }: Props) {
   async function handleChangeAvatar(origem: OrigemDaFoto) {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) return;
+
+    // Guardado antes do upload: depois que der certo, este é o arquivo que
+    // fica sobrando no bucket.
+    const avatarAntigo = profile?.avatar_url;
+
     const url =
       origem === 'camera'
         ? await takeAndUpload(userData.user.id)
@@ -71,6 +77,10 @@ export function PerfilScreen({ navigation }: Props) {
       return;
     }
     setProfile((prev) => (prev ? { ...prev, avatar_url: url } : prev));
+
+    // Só agora, com a URL nova já gravada: se tivesse vindo antes e o update
+    // acima falhasse, o perfil ficaria apontando para um arquivo apagado.
+    void apagarMidiaPelaUrl('avatars', avatarAntigo, url);
   }
 
   function handleMenuPress(route?: MenuRoute) {
