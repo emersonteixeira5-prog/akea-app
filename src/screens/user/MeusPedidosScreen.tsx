@@ -16,7 +16,12 @@ type OrderRow = {
   delivery_method: 'pickup' | 'shipping';
   status: 'pending_payment' | 'paid' | 'ready' | 'completed' | 'cancelled';
   created_at: string;
-  brands: { name: string } | null;
+  brands: {
+    name: string;
+    payment_method: string | null;
+    payment_key: string | null;
+    payment_holder: string | null;
+  } | null;
 };
 
 const STATUS_LABEL_KEYS: Record<OrderRow['status'], TranslationKey> = {
@@ -43,11 +48,16 @@ export function MeusPedidosScreen({ navigation }: Props) {
   async function loadOrders() {
     setLoading(true);
     const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) return;
+    // setLoading(false) antes de sair: sem isto, uma falha de rede no
+    // getUser deixava a tela girando para sempre, sem erro e sem lista.
+    if (!userData.user) {
+      setLoading(false);
+      return;
+    }
 
     const { data } = await supabase
       .from('orders')
-      .select('id, total_cents, delivery_method, status, created_at, brands(name)')
+      .select('id, total_cents, delivery_method, status, created_at, brands(name, payment_method, payment_key, payment_holder)')
       .eq('user_id', userData.user.id)
       .order('created_at', { ascending: false });
 
@@ -89,6 +99,33 @@ export function MeusPedidosScreen({ navigation }: Props) {
                 </View>
                 <Text style={styles.total}>{formatReais(order.total_cents)}</Text>
               </View>
+              {/* Só enquanto o pagamento não entrou. Depois de pago, estes
+                  dados viram ruído — e repetir a chave num pedido já quitado
+                  é convite para a pessoa pagar duas vezes. */}
+              {order.status === 'pending_payment' && (
+                <View style={styles.pagarBox}>
+                  <Text style={styles.pagarTitulo}>{t('payPendingLabel')}</Text>
+                  {order.brands?.payment_key ? (
+                    <>
+                      {!!order.brands.payment_method && (
+                        <Text style={styles.pagarMetodo}>{order.brands.payment_method}</Text>
+                      )}
+                      <Text selectable style={styles.pagarChave}>{order.brands.payment_key}</Text>
+                      {!!order.brands.payment_holder && (
+                        <Text style={styles.pagarDono}>
+                          {t('payHolderLabel')}: {order.brands.payment_holder}
+                        </Text>
+                      )}
+                      <Text style={styles.pagarDica}>{t('payCopyHint')}</Text>
+                    </>
+                  ) : (
+                    <Text style={styles.pagarDica}>
+                      {t('payNoDataBody', { marca: order.brands?.name ?? t('brandFallback') })}
+                    </Text>
+                  )}
+                </View>
+              )}
+
               {order.status !== 'cancelled' && (
                 <Pressable
                   style={styles.trackButton}
@@ -131,6 +168,15 @@ const styles = StyleSheet.create({
   deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   deliveryText: { fontSize: 11, color: colors.textMuted },
   total: { fontSize: 14, fontWeight: '700', color: colors.secondary },
+  pagarBox: {
+    backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: 12, marginTop: 10,
+    borderLeftWidth: 3, borderLeftColor: colors.danger,
+  },
+  pagarTitulo: { fontSize: 11, fontWeight: '700', color: colors.danger, textTransform: 'uppercase', letterSpacing: 0.4 },
+  pagarMetodo: { fontSize: 10, color: colors.textLabel, marginTop: 6, textTransform: 'uppercase', letterSpacing: 0.4 },
+  pagarChave: { fontSize: 14, fontWeight: '600', color: colors.secondary, marginTop: 2 },
+  pagarDono: { fontSize: 11, color: colors.secondary, marginTop: 4 },
+  pagarDica: { fontSize: 10, color: colors.textMuted, marginTop: 6, lineHeight: 14 },
   trackButton: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -184,23 +184,49 @@ export function CheckoutScreen({ navigation }: Props) {
           </View>
         )}
 
-        <View style={[styles.toggleRow, { marginTop: 18, marginBottom: 16 }]}>
-          <View style={[styles.toggleButton, styles.toggleButtonActive]}>
-            <Text style={[styles.toggleText, styles.toggleTextActive]}>{t('pixPayment')}</Text>
-          </View>
-          <View style={styles.toggleButton}>
-            <Text style={styles.toggleText}>{t('card')}</Text>
-          </View>
-        </View>
+        {/* Aqui havia um seletor Pix/Cartão em que nenhum dos dois fazia nada,
+            e um QR Code que era um ícone de grade. O comprador terminava a
+            compra sem nenhuma informação de para onde mandar o dinheiro.
 
-        <View style={styles.pixCard}>
-          <View style={styles.qrPlaceholder}>
-            <Feather name="grid" size={50} color={colors.textMuted} />
+            Um por marca, e não um só para o pedido inteiro: o carrinho pode
+            ter peças de marcas diferentes, cada uma recebe na conta dela, e
+            o app nunca juntou esse dinheiro em lugar nenhum. */}
+        <Text style={styles.pagamentoTitulo}>{t('howToPay')}</Text>
+
+        {pickupBrands.map((brand) => (
+          <View key={brand.id} style={styles.pagamentoCard}>
+            <Text style={styles.pagamentoMarca}>{brand.name}</Text>
+
+            {brand.payment_key ? (
+              <>
+                {!!brand.payment_method && (
+                  <Text style={styles.pagamentoMetodo}>{brand.payment_method}</Text>
+                )}
+                {/* selectable: o sistema copia com toque longo. Um botão de
+                    copiar exigiria expo-clipboard, que é módulo nativo — e
+                    instalá-lo quebraria a atualização OTA no app já
+                    publicado, que não o tem embutido. */}
+                <Text selectable style={styles.pagamentoChave}>{brand.payment_key}</Text>
+                {!!brand.payment_holder && (
+                  <Text style={styles.pagamentoDono}>
+                    {t('payHolderLabel')}: {brand.payment_holder}
+                  </Text>
+                )}
+                <Text style={styles.pagamentoDica}>{t('payCopyHint')}</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.pagamentoAvisoTitulo}>{t('payNoDataTitle')}</Text>
+                <Text style={styles.pagamentoAvisoTexto}>
+                  {t('payNoDataBody', { marca: brand.name })}
+                </Text>
+              </>
+            )}
           </View>
-          <Text style={styles.pixHint}>
-            {t('paymentSimulatedDetail')}
-          </Text>
-        </View>
+        ))}
+
+        <Text style={styles.pixHint}>{t('payAfterOrderHint')}</Text>
+        <Text style={[styles.pixHint, { marginTop: 6 }]}>{t('paymentDirectNote')}</Text>
 
         <View style={styles.summaryCard}>
           <View style={styles.summaryRow}>
@@ -261,6 +287,15 @@ const styles = StyleSheet.create({
   addressBrand: { fontSize: 12, fontWeight: '500', color: colors.secondary },
   addressText: { fontSize: 10, color: colors.textLabel, marginTop: 2 },
   pixCard: { backgroundColor: colors.white, borderRadius: radius.xl, padding: 20, alignItems: 'center', marginBottom: 16 },
+  pagamentoTitulo: { fontSize: 13, fontWeight: '600', color: colors.secondary, marginTop: 18, marginBottom: 10 },
+  pagamentoCard: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 14, marginBottom: 10 },
+  pagamentoMarca: { fontSize: 13, fontWeight: '600', color: colors.secondary },
+  pagamentoMetodo: { fontSize: 11, color: colors.textLabel, marginTop: 6, textTransform: 'uppercase', letterSpacing: 0.4 },
+  pagamentoChave: { fontSize: 15, fontWeight: '600', color: colors.secondary, marginTop: 2 },
+  pagamentoDono: { fontSize: 12, color: colors.secondary, marginTop: 6 },
+  pagamentoDica: { fontSize: 10, color: colors.textMuted, marginTop: 8 },
+  pagamentoAvisoTitulo: { fontSize: 12, fontWeight: '600', color: colors.danger, marginTop: 6 },
+  pagamentoAvisoTexto: { fontSize: 11, color: colors.secondary, lineHeight: 15, marginTop: 4 },
   qrPlaceholder: {
     width: 140,
     height: 140,

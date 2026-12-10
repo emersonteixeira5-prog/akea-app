@@ -126,6 +126,9 @@ export type Brand = {
   logo_url: string | null;
   categories: string[];
   video_url: string | null;
+  payment_method: string | null;
+  payment_key: string | null;
+  payment_holder: string | null;
 };
 
 export type Product = {

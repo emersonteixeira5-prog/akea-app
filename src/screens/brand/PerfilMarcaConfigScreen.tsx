@@ -32,6 +32,9 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
   const [bio, setBio] = useState('');
   const [pickupAddress, setPickupAddress] = useState('');
   const [categories, setCategories] = useState<string[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [paymentKey, setPaymentKey] = useState('');
+  const [paymentHolder, setPaymentHolder] = useState('');
   const [savingInfo, setSavingInfo] = useState(false);
   const [menuFoto, setMenuFoto] = useState(false);
   const { pickAndUpload: pickLogo, takeAndUpload: tirarLogo, uploading: uploadingLogo } = useImageUpload('Logos');
@@ -79,6 +82,9 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
       setBio(b.bio ?? '');
       setPickupAddress(b.pickup_address ?? '');
       setCategories(b.categories ?? []);
+      setPaymentMethod(b.payment_method ?? '');
+      setPaymentKey(b.payment_key ?? '');
+      setPaymentHolder(b.payment_holder ?? '');
     }
   }
 
@@ -96,13 +102,26 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
       bio: bio.trim() || null,
       pickup_address: pickupAddress.trim(),
       categories,
+      // null, e não string vazia: o checkout decide se mostra os dados de
+      // pagamento por "está preenchido?", e '' passaria nessa checagem —
+      // o comprador veria um campo "Chave:" vazio em vez do aviso de que
+      // a marca ainda não informou como recebe.
+      payment_method: paymentMethod.trim() || null,
+      payment_key: paymentKey.trim() || null,
+      payment_holder: paymentHolder.trim() || null,
     };
 
     const { error } = await supabase.from('brands').update(payload).eq('id', brand.id);
     setSavingInfo(false);
 
     if (error) {
-      showAlert(t('error'), t('profileSaveError'));
+      // A mensagem do banco vai junto, e não só o texto genérico. Com o
+      // genérico sozinho, um "permission denied for table brands" vira
+      // "não foi possível salvar" — e nem a marca nem quem for ajudar
+      // tem por onde começar. Erro real é informação, não sujeira.
+      showAlert(t('error'), `${t('profileSaveError')}
+
+${error.message}`);
       return;
     }
     setBrand((prev) => (prev ? { ...prev, ...payload } : prev));
@@ -245,6 +264,32 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
             ))}
           </View>
 
+          <Text style={[styles.sectionLabel, { marginTop: 20 }]}>{t('paymentSection')}</Text>
+          <Text style={styles.paymentHelp}>{t('paymentHelpBrand')}</Text>
+
+          <Text style={styles.label}>{t('paymentMethodLabel')}</Text>
+          <TextInput
+            style={styles.input}
+            placeholder={t('paymentMethodPlaceholder')}
+            value={paymentMethod}
+            onChangeText={setPaymentMethod}
+          />
+          <Text style={styles.label}>{t('paymentKeyLabel')}</Text>
+          <TextInput
+            style={styles.input}
+            placeholder={t('paymentKeyPlaceholder')}
+            value={paymentKey}
+            onChangeText={setPaymentKey}
+            autoCapitalize="none"
+          />
+          <Text style={styles.label}>{t('paymentHolderLabel')}</Text>
+          <TextInput
+            style={styles.input}
+            placeholder={t('paymentHolderPlaceholder')}
+            value={paymentHolder}
+            onChangeText={setPaymentHolder}
+          />
+
           <Pressable style={styles.saveButton} onPress={handleSaveInfo} disabled={savingInfo}>
             {savingInfo ? (
               <ActivityIndicator color={colors.primary} size="small" />
@@ -362,6 +407,7 @@ const styles = StyleSheet.create({
   },
   saveButtonText: { color: colors.primary, fontSize: 13, fontWeight: '500' },
   videoSection: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 16, marginTop: 8, marginBottom: 14 },
+  paymentHelp: { fontSize: 11, color: colors.textMuted, lineHeight: 15, marginBottom: 12 },
   sectionLabel: { fontSize: 11, fontWeight: '600', color: colors.textLabel, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
   videoPlayer: { width: '100%', height: 180, borderRadius: radius.md, backgroundColor: colors.secondary, marginBottom: 12 },
   videoPlaceholder: { height: 110, borderRadius: radius.md, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 12 },
