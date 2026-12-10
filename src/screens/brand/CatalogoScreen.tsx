@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, TextInput, ActivityIndicator, Image } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
@@ -22,6 +22,11 @@ function formatReais(cents: number) {
   return `R$ ${(cents / 100).toFixed(2)}`;
 }
 
+/** Centavos no formato que o campo de preço aceita de volta (vírgula). */
+function centsParaCampo(cents: number) {
+  return (cents / 100).toFixed(2).replace('.', ',');
+}
+
 export function CatalogoScreen({ navigation }: Props) {
   const { t } = useLanguage();
   const [brandId, setBrandId] = useState<string | null>(null);
@@ -35,12 +40,21 @@ export function CatalogoScreen({ navigation }: Props) {
   const [newPhotoUrl, setNewPhotoUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [trocandoFotoId, setTrocandoFotoId] = useState<string | null>(null);
+  const [apagandoId, setApagandoId] = useState<string | null>(null);
   // Duas fotos na mesma tela usam o mesmo menu, então o alvo fica separado do
   // "está aberto": o modal fecha antes de chamar de volta (ver
   // EscolherFotoModal), e se o alvo morresse junto com o fechamento a escolha
   // chegaria sem saber a qual foto se aplica.
   const [menuFotoAberto, setMenuFotoAberto] = useState(false);
   const [alvoFoto, setAlvoFoto] = useState<AlvoFoto | null>(null);
+
+  // Só o id. O produto em si sai sempre de `products`, logo abaixo: guardar o
+  // objeto aqui deixaria a foto velha no formulário depois de trocá-la, porque
+  // a troca atualiza a lista e não teria como atualizar esta cópia.
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const editando = products.find((p) => p.id === editandoId) ?? null;
+
+  const scrollRef = useRef<ScrollView>(null);
   const { pickAndUpload, takeAndUpload, uploading: uploadingPhoto } = useImageUpload('product-photos');
 
   useEffect(() => {
@@ -65,7 +79,31 @@ export function CatalogoScreen({ navigation }: Props) {
     setLoading(false);
   }
 
-  async function handleAddProduct() {
+  function limparFormulario() {
+    setNewName('');
+    setNewDescription('');
+    setNewPrice('');
+    setNewPhotoUrl(null);
+    setEditandoId(null);
+    setShowAddForm(false);
+  }
+
+  function abrirEdicao(product: Product) {
+    setEditandoId(product.id);
+    setNewName(product.name);
+    setNewDescription(product.description ?? '');
+    setNewPrice(centsParaCampo(product.price_cents));
+    setShowAddForm(true);
+    // O formulário fica no topo da rolagem. Sem isto, tocar em editar num
+    // produto lá embaixo parece não fazer nada: o formulário abre fora da
+    // tela e a pessoa continua olhando para a lista.
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  // Criar e editar usam o mesmo formulário de propósito: são os mesmos quatro
+  // campos, e uma segunda tela só para editar significaria manter as regras de
+  // validação em dois lugares.
+  async function handleSalvarProduto() {
     if (!brandId) return;
     const priceNumber = Number(newPrice.replace(',', '.'));
     if (!newName.trim() || !priceNumber || priceNumber <= 0) {
@@ -73,29 +111,73 @@ export function CatalogoScreen({ navigation }: Props) {
       return;
     }
 
+    const campos = {
+      name: newName.trim(),
+      description: newDescription.trim() || null,
+      price_cents: Math.round(priceNumber * 100),
+    };
+
     setSaving(true);
     try {
-      const { error } = await supabase.from('products').insert({
-        brand_id: brandId,
-        name: newName.trim(),
-        description: newDescription.trim() || null,
-        price_cents: Math.round(priceNumber * 100),
-        status: 'active',
-        is_unique_piece: true,
-        photo_url: newPhotoUrl,
-      });
-      if (error) throw new Error(error.message);
+      if (editandoId) {
+        const { error } = await supabase.from('products').update(campos).eq('id', editandoId);
+        if (error) throw new Error(error.message);
+        showAlert(t('success'), t('productUpdated'));
+      } else {
+        const { error } = await supabase.from('products').insert({
+          ...campos,
+          brand_id: brandId,
+          status: 'active',
+          is_unique_piece: true,
+          photo_url: newPhotoUrl,
+        });
+        if (error) throw new Error(error.message);
+      }
 
-      setNewName('');
-      setNewDescription('');
-      setNewPrice('');
-      setNewPhotoUrl(null);
-      setShowAddForm(false);
+      limparFormulario();
       loadData();
     } catch (err: any) {
       showAlert(t('saveFailedTitle'), String(err?.message ?? err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  function confirmarApagar(product: Product) {
+    showAlert(t('deleteProductTitle'), t('deleteProductMsg', { nome: product.name }), [
+      { text: t('cancel'), style: 'cancel' },
+      { text: t('delete'), style: 'destructive', onPress: () => void apagarProduto(product) },
+    ]);
+  }
+
+  async function apagarProduto(product: Product) {
+    if (apagandoId) return;
+    setApagandoId(product.id);
+    try {
+      const { error } = await supabase.from('products').delete().eq('id', product.id);
+
+      // 23503 = violação de chave estrangeira. `order_items.product_id` aponta
+      // para products SEM cascade, então peça que já entrou num pedido não
+      // pode sair — e isso está certo: apagar deixaria o histórico de quem
+      // comprou apontando para o nada. Vira mensagem, não erro cru.
+      if (error?.code === '23503') {
+        showAlert(t('cannotDeleteTitle'), t('cannotDeleteMsg'));
+        return;
+      }
+      if (error) {
+        showAlert(t('saveFailedTitle'), error.message);
+        return;
+      }
+
+      // Depois do apagamento confirmado, nunca antes: se a linha não saísse,
+      // o produto ficaria na vitrine apontando para uma foto que já não existe.
+      void apagarMidiaPelaUrl('product-photos', product.photo_url);
+
+      if (editandoId === product.id) limparFormulario();
+      setProducts((prev) => prev.filter((p) => p.id !== product.id));
+      showAlert(t('success'), t('productDeleted'));
+    } finally {
+      setApagandoId(null);
     }
   }
 
@@ -157,24 +239,31 @@ export function CatalogoScreen({ navigation }: Props) {
     <View style={styles.screen}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>{t('catalog')}</Text>
-        <Pressable style={styles.addButton} onPress={() => setShowAddForm((v) => !v)}>
+        <Pressable
+          style={styles.addButton}
+          onPress={() => (showAddForm ? limparFormulario() : setShowAddForm(true))}
+        >
           <Feather name={showAddForm ? 'x' : 'plus'} size={18} color={colors.primary} />
         </Pressable>
       </View>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={{ padding: 20 }}>
+      <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={{ padding: 20 }}>
         {showAddForm && (
           <View style={styles.addForm}>
-            <Text style={styles.addFormTitle}>{t('newProduct')}</Text>
+            <Text style={styles.addFormTitle}>{editando ? t('editProduct') : t('newProduct')}</Text>
+
+            {/* Na edição a caixa mostra a foto que o produto já tem e leva ao
+                mesmo menu de troca da lista — em vez de um seletor vazio que
+                daria a impressão de que a peça está sem foto. */}
             <Pressable
               style={styles.photoPickerBox}
-              onPress={() => abrirMenuFoto({ tipo: 'novo' })}
-              disabled={uploadingPhoto}
+              onPress={() => abrirMenuFoto(editando ? { tipo: 'troca', product: editando } : { tipo: 'novo' })}
+              disabled={uploadingPhoto || trocandoFotoId !== null}
             >
-              {newPhotoUrl ? (
-                <Image source={{ uri: newPhotoUrl }} style={styles.photoPickerPreview} />
-              ) : uploadingPhoto ? (
+              {uploadingPhoto || (editando && trocandoFotoId === editando.id) ? (
                 <ActivityIndicator color={colors.secondary} />
+              ) : (editando?.photo_url ?? newPhotoUrl) ? (
+                <Image source={{ uri: (editando?.photo_url ?? newPhotoUrl) as string }} style={styles.photoPickerPreview} />
               ) : (
                 <>
                   <Feather name="camera" size={22} color={colors.secondary} style={{ opacity: 0.6 }} />
@@ -182,6 +271,7 @@ export function CatalogoScreen({ navigation }: Props) {
                 </>
               )}
             </Pressable>
+
             <Text style={styles.label}>{t('name')}</Text>
             <TextInput style={styles.input} placeholder={t('productNamePlaceholder')} value={newName} onChangeText={setNewName} />
             <Text style={styles.label}>{t('description')}</Text>
@@ -194,9 +284,14 @@ export function CatalogoScreen({ navigation }: Props) {
             />
             <Text style={styles.label}>{t('priceInReais')}</Text>
             <TextInput style={styles.input} placeholder={t('priceExamplePlaceholder')} value={newPrice} onChangeText={setNewPrice} keyboardType="decimal-pad" />
-            <Pressable style={styles.saveButton} onPress={handleAddProduct} disabled={saving}>
-              {saving ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.saveButtonText}>{t('saveProduct')}</Text>}
+            <Pressable style={styles.saveButton} onPress={handleSalvarProduto} disabled={saving}>
+              {saving ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.saveButtonText}>{editando ? t('saveChanges') : t('saveProduct')}</Text>}
             </Pressable>
+            {editando && (
+              <Pressable style={styles.cancelButton} onPress={limparFormulario} disabled={saving}>
+                <Text style={styles.cancelButtonText}>{t('cancelEditing')}</Text>
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -215,7 +310,7 @@ export function CatalogoScreen({ navigation }: Props) {
           <Text style={styles.emptyText}>{filter === 'active' ? t('noActiveProductsYet') : t('noSoldProductsYet')}</Text>
         ) : (
           filtered.map((product) => (
-            <View key={product.id} style={styles.productCard}>
+            <View key={product.id} style={[styles.productCard, editandoId === product.id && styles.productCardEditing]}>
               <Pressable
                 style={styles.productImage}
                 onPress={() => abrirMenuFoto({ tipo: 'troca', product })}
@@ -230,15 +325,42 @@ export function CatalogoScreen({ navigation }: Props) {
                   <Feather name="image" size={22} color={colors.border} />
                 )}
               </Pressable>
-              <View style={{ flex: 1 }}>
+
+              {/* O texto inteiro abre a edição: é onde a pessoa toca quando
+                  vê o nome errado, antes de procurar um botão. */}
+              <Pressable style={{ flex: 1 }} onPress={() => abrirEdicao(product)} accessibilityLabel={t('editProduct')}>
                 <Text style={styles.productName}>{product.name}</Text>
                 <Text style={styles.productPrice}>{formatReais(product.price_cents)}</Text>
-                <Text style={styles.productPhotoHint}>{t('tapPhotoToChange')}</Text>
-              </View>
-              <View style={[styles.statusBadge, product.status === 'sold' && styles.statusBadgeSold]}>
-                <Text style={[styles.statusText, product.status === 'sold' && styles.statusTextSold]}>
-                  {product.status === 'active' ? t('activeStatusLabel') : t('soldStatusLabel')}
-                </Text>
+                <Text style={styles.productPhotoHint}>{t('tapToEdit')} · {t('tapPhotoToChange')}</Text>
+              </Pressable>
+
+              <View style={styles.cardRight}>
+                <View style={[styles.statusBadge, product.status === 'sold' && styles.statusBadgeSold]}>
+                  <Text style={[styles.statusText, product.status === 'sold' && styles.statusTextSold]}>
+                    {product.status === 'active' ? t('activeStatusLabel') : t('soldStatusLabel')}
+                  </Text>
+                </View>
+                <View style={styles.cardActions}>
+                  <Pressable
+                    style={styles.iconButton}
+                    onPress={() => abrirEdicao(product)}
+                    accessibilityLabel={t('editProduct')}
+                  >
+                    <Feather name="edit-2" size={15} color={colors.secondary} />
+                  </Pressable>
+                  <Pressable
+                    style={styles.iconButton}
+                    onPress={() => confirmarApagar(product)}
+                    disabled={apagandoId !== null}
+                    accessibilityLabel={t('deleteProductTitle')}
+                  >
+                    {apagandoId === product.id ? (
+                      <ActivityIndicator color={colors.danger} size="small" />
+                    ) : (
+                      <Feather name="trash-2" size={15} color={colors.danger} />
+                    )}
+                  </Pressable>
+                </View>
               </View>
             </View>
           ))
@@ -267,6 +389,8 @@ const styles = StyleSheet.create({
   textarea: { height: 56, paddingTop: 8, textAlignVertical: 'top' },
   saveButton: { height: 42, backgroundColor: colors.secondary, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   saveButtonText: { color: colors.primary, fontSize: 13, fontWeight: '500' },
+  cancelButton: { height: 38, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
+  cancelButtonText: { color: colors.secondary, fontSize: 12, opacity: 0.7 },
   filterRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   filterChip: { paddingVertical: 7, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.white },
   filterChipActive: { backgroundColor: colors.secondary },
@@ -274,13 +398,17 @@ const styles = StyleSheet.create({
   filterTextActive: { color: colors.primary, fontWeight: '500' },
   emptyText: { fontSize: 12, color: colors.secondary, opacity: 0.6 },
   productCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.white, borderRadius: radius.lg, padding: 12, marginBottom: 10 },
+  productCardEditing: { borderWidth: 1.5, borderColor: colors.secondary },
   productImage: { width: 54, height: 54, borderRadius: radius.md, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  photoPickerBox: { height: 80, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.secondary, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 12, flexDirection: 'row' },
+  photoPickerBox: { height: 80, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.secondary, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 12, flexDirection: 'row', overflow: 'hidden' },
   photoPickerPreview: { width: '100%', height: '100%', borderRadius: radius.md },
   photoPickerText: { fontSize: 12, color: colors.secondary, opacity: 0.7 },
   productName: { fontSize: 13, fontWeight: '500', color: colors.secondary },
   productPrice: { fontSize: 13, fontWeight: '600', color: colors.secondary, marginTop: 2 },
   productPhotoHint: { fontSize: 10, color: colors.secondary, opacity: 0.5, marginTop: 2 },
+  cardRight: { alignItems: 'flex-end', gap: 6 },
+  cardActions: { flexDirection: 'row', gap: 4 },
+  iconButton: { width: 30, height: 30, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
   statusBadge: { backgroundColor: colors.successBg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   statusBadgeSold: { backgroundColor: colors.surfaceMuted },
   statusText: { fontSize: 10, fontWeight: '600', color: colors.success },
