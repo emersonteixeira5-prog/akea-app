@@ -227,6 +227,16 @@ export function HomeScreen({ navigation }: Props) {
                             </Pressable>
                           ) : null}
                         </View>
+                        {/* O nome vem de fora do logo de propósito. Várias
+                            artes trazem o nome escrito na imagem, e isso
+                            escondia o problema: marca com logo que é foto
+                            (ou sem logo, que cai no ícone de tesoura) ficava
+                            sem identificação nenhuma na vitrine. */}
+                        <Pressable onPress={() => openBrand(brand.id, brand.name)}>
+                          <Text style={styles.brandName} numberOfLines={2}>
+                            {brand.name}
+                          </Text>
+                        </Pressable>
                       </View>
                     ))}
                   </View>
@@ -343,6 +353,23 @@ const styles = StyleSheet.create({
   // "Arte y Cost~". Sem borderRadius de propósito: o quadrado já está
   // contido, arredondar só cortaria de novo.
   brandLogo: { width: 54, height: 54 },
+  // Altura fixa, e não automática: numa linha com um nome de uma linha e
+  // outro de duas, a altura variável desalinharia os círculos da linha
+  // seguinte. 30 comporta as duas linhas sem cortar.
+  brandName: {
+    // alignSelf stretch, senão o texto define a própria largura e um nome
+    // comprido ("ByG Bolsos y Accesorios") sai para fora da célula em vez
+    // de quebrar em duas linhas dentro dela — medido: 186 px numa célula
+    // de 146. Com os três nomes curtos de hoje não aparecia.
+    alignSelf: 'stretch',
+    height: 30,
+    marginBottom: 10,
+    fontSize: 11,
+    lineHeight: 14,
+    textAlign: 'center',
+    color: colors.secondary,
+    paddingHorizontal: 2,
+  },
   productGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, gap: 12, justifyContent: 'space-between' },
   productCard: { width: '47%', backgroundColor: colors.white, borderRadius: radius.lg, padding: 10 },
   productImagePlaceholder: {
