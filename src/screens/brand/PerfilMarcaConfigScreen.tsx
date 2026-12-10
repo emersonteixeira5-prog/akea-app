@@ -15,12 +15,13 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
 import { apagarMidiaPelaUrl } from '@/services/midia';
+import type { BrandRootNavigation } from '@/navigation/BrandRootStack';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'PerfilTab'>;
 
-const MENU_ITEMS: { icon: keyof typeof Feather.glyphMap; labelKey: TranslationKey }[] = [
-  { icon: 'file-text', labelKey: 'termsPrivacy' },
-  { icon: 'help-circle', labelKey: 'helpSupport' },
+const MENU_ITEMS: { icon: keyof typeof Feather.glyphMap; labelKey: TranslationKey; rota: 'Termos' | 'Ajuda' }[] = [
+  { icon: 'file-text', labelKey: 'termsPrivacy', rota: 'Termos' },
+  { icon: 'help-circle', labelKey: 'helpSupport', rota: 'Ajuda' },
 ];
 
 export function PerfilMarcaConfigScreen({ navigation }: Props) {
@@ -353,11 +354,16 @@ ${error.message}`);
 
         <View style={styles.menuCard}>
           {MENU_ITEMS.map((item, i) => (
-            <View key={item.labelKey} style={[styles.menuItem, i < MENU_ITEMS.length - 1 && styles.menuItemBorder]}>
+            // Era um View com setinha: parecia clicavel e nao fazia nada.
+            <Pressable
+              key={item.labelKey}
+              style={[styles.menuItem, i < MENU_ITEMS.length - 1 && styles.menuItemBorder]}
+              onPress={() => navigation.getParent<BrandRootNavigation>()?.navigate(item.rota)}
+            >
               <Feather name={item.icon} size={18} color={colors.secondary} style={{ width: 18 }} />
               <Text style={styles.menuLabel}>{t(item.labelKey)}</Text>
               <Feather name="chevron-right" size={14} color={colors.border} />
-            </View>
+            </Pressable>
           ))}
         </View>
 

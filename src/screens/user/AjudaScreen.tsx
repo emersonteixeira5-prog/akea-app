@@ -2,11 +2,11 @@ import { useState, useRef } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Animated } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { UserRootStackParamList } from '@/navigation/UserRootStack';
 import { useLanguage, type TranslationKey } from '@/i18n';
 
-type Props = NativeStackScreenProps<UserRootStackParamList, 'Ajuda'>;
+// Esta tela so precisa voltar. Amarrar o tipo ao stack do usuario
+// impedia a marca de reaproveita-la, sem nenhum ganho.
+type Props = { navigation: { goBack: () => void } };
 
 const FAQ_KEYS: { qKey: TranslationKey; aKey: TranslationKey }[] = [
   { qKey: 'faqPointsEarnQ', aKey: 'faqPointsEarnA' },

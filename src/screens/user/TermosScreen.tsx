@@ -1,11 +1,11 @@
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { UserRootStackParamList } from '@/navigation/UserRootStack';
 import { useLanguage } from '@/i18n';
 
-type Props = NativeStackScreenProps<UserRootStackParamList, 'Termos'>;
+// Esta tela so precisa voltar. Amarrar o tipo ao stack do usuario
+// impedia a marca de reaproveita-la, sem nenhum ganho.
+type Props = { navigation: { goBack: () => void } };
 
 export function TermosScreen({ navigation }: Props) {
   const { t } = useLanguage();
