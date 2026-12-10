@@ -7,6 +7,7 @@ import { CatalogoScreen } from '@/screens/brand/CatalogoScreen';
 import { EstatisticasScreen } from '@/screens/brand/EstatisticasScreen';
 import { PerfilMarcaConfigScreen } from '@/screens/brand/PerfilMarcaConfigScreen';
 import { PedidosScreen } from '@/screens/brand/PedidosScreen';
+import { useVendasPendentes } from '@/hooks/useVendasPendentes';
 
 export type BrandTabsParamList = {
   DashboardTab: undefined;
@@ -20,6 +21,10 @@ const Tab = createBottomTabNavigator<BrandTabsParamList>();
 
 export function BrandTabs() {
   const { t } = useLanguage();
+  // Fica aqui, e não na tela de Pedidos, porque o número precisa aparecer
+  // mesmo quando a marca está em qualquer outra aba — é justamente quem
+  // não foi olhar os pedidos que precisa ser avisado.
+  const { quantidade: pedidosAguardando } = useVendasPendentes();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -50,7 +55,14 @@ export function BrandTabs() {
       <Tab.Screen
         name="PedidosTab"
         component={PedidosScreen}
-        options={{ tabBarLabel: t('orders'), tabBarIcon: ({ color, size }) => <Feather name="file-text" color={color} size={size} /> }}
+        options={{
+          tabBarLabel: t('orders'),
+          tabBarIcon: ({ color, size }) => <Feather name="file-text" color={color} size={size} />,
+          // undefined, não 0: o badge com zero desenharia uma bolinha
+          // dizendo que não há nada, que é pior do que não desenhar nada.
+          tabBarBadge: pedidosAguardando > 0 ? pedidosAguardando : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.danger, color: colors.white, fontSize: 11 },
+        }}
       />
       <Tab.Screen
         name="PerfilTab"

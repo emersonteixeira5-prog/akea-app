@@ -5,6 +5,7 @@ import { colors, radius } from '@/constants/theme';
 import { useLanguage, type TranslationKey } from '@/i18n';
 import { supabase, type Brand } from '@/services/supabase';
 import { buscarMarcaAtual } from '@/services/marcaAtual';
+import { useVendasPendentes } from '@/hooks/useVendasPendentes';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 
@@ -34,6 +35,7 @@ function timeAgo(dateString: string, t: (key: TranslationKey, params?: Record<st
 }
 
 export function DashboardScreen({ navigation }: Props) {
+  const { quantidade: pedidosAguardando } = useVendasPendentes();
   const { t } = useLanguage();
   const [brand, setBrand] = useState<Brand | null>(null);
   const [salesCents, setSalesCents] = useState(0);
@@ -104,8 +106,29 @@ export function DashboardScreen({ navigation }: Props) {
           <Text style={styles.headerSubtitle}>{t('brandModeLabel')}</Text>
           <Text style={styles.headerTitle}>{brand?.name ?? t('yourBrand')}</Text>
         </View>
-        <Feather name="bell" size={20} color={colors.secondary} />
+        {/* Era um sino desenhado, sem toque e sem significado nenhum. Agora
+            conta quantos pedidos esperam a marca e leva direto até eles. */}
+        <Pressable
+          onPress={() => navigation.navigate('PedidosTab')}
+          accessibilityLabel={pedidosAguardando > 0 ? t('pendingOrdersAria', { n: pedidosAguardando }) : t('orders')}
+          hitSlop={10}
+        >
+          <Feather name="bell" size={20} color={colors.secondary} />
+          {pedidosAguardando > 0 && (
+            <View style={styles.bellBadge}>
+              <Text style={styles.bellBadgeText}>{pedidosAguardando > 9 ? '9+' : pedidosAguardando}</Text>
+            </View>
+          )}
+        </Pressable>
       </View>
+
+      {pedidosAguardando > 0 && (
+        <Pressable style={styles.aviso} onPress={() => navigation.navigate('PedidosTab')}>
+          <Feather name="alert-circle" size={15} color={colors.danger} />
+          <Text style={styles.avisoTexto}>{t('pendingOrdersBanner', { n: pedidosAguardando })}</Text>
+          <Feather name="chevron-right" size={15} color={colors.danger} />
+        </Pressable>
+      )}
 
       <ScrollView style={styles.scroll} contentContainerStyle={{ padding: 20 }}>
         <View style={styles.metricsGrid}>
@@ -160,6 +183,18 @@ export function DashboardScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  bellBadge: {
+    position: 'absolute', top: -5, right: -7, minWidth: 16, height: 16, borderRadius: 8,
+    backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
+  },
+  bellBadgeText: { color: colors.white, fontSize: 9, fontWeight: '700' },
+  aviso: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: colors.white, marginHorizontal: 20, marginTop: 12,
+    paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md,
+    borderLeftWidth: 3, borderLeftColor: colors.danger,
+  },
+  avisoTexto: { flex: 1, fontSize: 12, color: colors.secondary },
   loadingScreen: { flex: 1, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   screen: { flex: 1, backgroundColor: colors.primary },
   header: {

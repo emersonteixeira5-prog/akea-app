@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
@@ -65,6 +65,7 @@ export function PedidosScreen({ navigation }: Props) {
   const [filter, setFilter] = useState<FilterTab>('pending_payment');
   const [loading, setLoading] = useState(true);
   const [advancing, setAdvancing] = useState<string | null>(null);
+  const filtroAjustado = useRef(false);
 
   const FILTER_LABELS: Record<FilterTab, string> = {
     pending_payment: t('pending'),
@@ -93,9 +94,10 @@ export function PedidosScreen({ navigation }: Props) {
 
   async function loadData() {
     setLoading(true);
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) return;
 
+    // Sem getUser() aqui: buscarMarcaAtual já faz essa chamada. A duplicata
+    // era uma ida à rede a mais que, ao falhar, saía da função com `loading`
+    // ligado e deixava a tela girando para sempre.
     const { marca: brandData } = await buscarMarcaAtual('id');
 
     if (!brandData) {
@@ -112,7 +114,22 @@ export function PedidosScreen({ navigation }: Props) {
     if (error) {
       showAlert(t('errorLoadingOrders'), error.message);
     } else if (data) {
-      setOrders(data as unknown as OrderWithItems[]);
+      const pedidos = data as unknown as OrderWithItems[];
+      setOrders(pedidos);
+
+      // Abre no primeiro filtro que tem algo, uma vez por entrada na tela.
+      // Antes abria sempre em "Pendente": quem chegava pelo aviso de
+      // "1 pedido esperando você" caía numa lista vazia, porque o pedido
+      // estava em "Pago" — e concluía que o aviso estava errado.
+      //
+      // Só na primeira carga: depois disso a escolha é de quem está
+      // usando, e trocar o filtro por baixo seria pior do que não ajudar.
+      if (!filtroAjustado.current) {
+        filtroAjustado.current = true;
+        const comConteudo = (['pending_payment', 'paid', 'ready'] as FilterTab[])
+          .find((tab) => pedidos.some((o) => o.status === tab));
+        if (comConteudo) setFilter(comConteudo);
+      }
     }
     setLoading(false);
   }
