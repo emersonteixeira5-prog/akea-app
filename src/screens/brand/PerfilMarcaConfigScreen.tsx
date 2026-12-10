@@ -115,7 +115,13 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
     setSavingInfo(false);
 
     if (error) {
-      showAlert(t('error'), t('profileSaveError'));
+      // A mensagem do banco vai junto, e não só o texto genérico. Com o
+      // genérico sozinho, um "permission denied for table brands" vira
+      // "não foi possível salvar" — e nem a marca nem quem for ajudar
+      // tem por onde começar. Erro real é informação, não sujeira.
+      showAlert(t('error'), `${t('profileSaveError')}
+
+${error.message}`);
       return;
     }
     setBrand((prev) => (prev ? { ...prev, ...payload } : prev));
