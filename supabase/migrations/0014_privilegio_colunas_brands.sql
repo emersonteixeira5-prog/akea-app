@@ -75,9 +75,26 @@ select g.privilege_type                                   as privilegio,
 -- tabela inteira. Cada uma dessas vai quebrar do mesmo jeito no dia em
 -- que ganhar uma coluna nova.
 --
--- Se vier vazio, brands era a única. Se vier alguma, me mostre: eu
--- preparo o grant para ela antes que o problema apareça sozinho, num
--- momento pior.
+-- ATENÇÃO: aparecer nessa lista NÃO significa que a tabela deve receber
+-- o mesmo grant. Rodado em 09/12/2026, apareceu `profiles` — e ali o
+-- privilégio por coluna é PROPOSITAL, não um descuido.
+--
+-- Verificado na sessão de um usuário real, escrevendo o mesmo valor que
+-- já estava lá (portanto sem alterar nada):
+--
+--   PATCH profiles { full_name }      -> 204, grava
+--   PATCH profiles { impact_points }  -> 403, bloqueado
+--
+-- É isso que impede alguém de pôr impact_points: 999999 na própria linha
+-- — a política profiles_update_own deixa a pessoa editar a PRÓPRIA linha,
+-- e o checkout concede desconto de pontos × 10. O app só LÊ esses pontos;
+-- quem os escreve é a função finalizar_compra, que roda com privilégio
+-- próprio.
+--
+-- Em brands não havia coluna sensível assim, e por isso conceder na
+-- tabela foi seguro lá. Em profiles, conceder na tabela seria abrir um
+-- desconto infinito. Se profiles ganhar uma coluna nova, o certo é
+-- conceder NAQUELA COLUNA, nunca na tabela.
 -- ---------------------------------------------------------------------
 select distinct cp.table_name                             as tabela,
        'tem UPDATE por coluna, mas nao na tabela'         as situacao
