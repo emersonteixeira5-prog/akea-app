@@ -64,9 +64,12 @@ export function CatalogoScreen({ navigation }: Props) {
 
   async function loadData() {
     setLoading(true);
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) return;
 
+    // Sem getUser() aqui: buscarMarcaAtual já faz essa mesma chamada. A
+    // duplicata era uma ida à rede a mais que, ao falhar, saía da função
+    // com `loading` ligado — e a tela ficava girando para sempre. Foi o que
+    // aconteceu no teste, quando a conexão caiu no meio ("Failed to fetch"
+    // dentro de getUser, vindo de loadData).
     const { marca } = await buscarMarcaAtual('id');
     if (!marca) {
       setLoading(false);
