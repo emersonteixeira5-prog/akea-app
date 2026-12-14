@@ -12,3 +12,7 @@ web-build/
 .env
 .DS_Store
 videos-entrada/
+
+# Backups do .env — nunca versionar
+.env.bak-*
+.env.bak
