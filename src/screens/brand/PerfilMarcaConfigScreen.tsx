@@ -36,7 +36,9 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
   const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentKey, setPaymentKey] = useState('');
   const [paymentHolder, setPaymentHolder] = useState('');
+  const [documento, setDocumento] = useState('');
   const [savingInfo, setSavingInfo] = useState(false);
+  const [savingDoc, setSavingDoc] = useState(false);
   const [menuFoto, setMenuFoto] = useState(false);
   const { pickAndUpload: pickLogo, takeAndUpload: tirarLogo, uploading: uploadingLogo } = useImageUpload('Logos');
   const { pickAndUpload: pickVideo, uploading: uploadingVideo, progress } = useVideoUpload();
@@ -86,7 +88,52 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
       setPaymentMethod(b.payment_method ?? '');
       setPaymentKey(b.payment_key ?? '');
       setPaymentHolder(b.payment_holder ?? '');
+      void carregarDocumento(b.id);
     }
+  }
+
+  /**
+   * O documento vive em `brand_private`, nao em `brands`. A RLS de la
+   * so devolve a linha para o dono, entao esta consulta nao precisa (e
+   * nao deve) filtrar por dono no cliente: quem nao for dono recebe
+   * vazio do proprio banco.
+   */
+  async function carregarDocumento(brandId: string) {
+    const { data, error } = await supabase
+      .from('brand_private')
+      .select('cnpj_cpf')
+      .eq('brand_id', brandId)
+      .maybeSingle();
+
+    // Sem linha ainda e o caso normal de quem nunca preencheu: campo
+    // vazio, sem alarme. Erro de verdade aparece, porque um documento
+    // que nao carrega e depois e salvo por cima apaga o que havia.
+    if (error) {
+      showAlert(t('error'), error.message);
+      return;
+    }
+    setDocumento(data?.cnpj_cpf ?? '');
+  }
+
+  async function handleSaveDocumento() {
+    if (!brand) return;
+    setSavingDoc(true);
+
+    // upsert porque a linha pode nao existir: marca criada antes da
+    // 0017, ou cadastrada sem informar o documento.
+    const { error } = await supabase
+      .from('brand_private')
+      .upsert(
+        { brand_id: brand.id, cnpj_cpf: documento.trim() || null },
+        { onConflict: 'brand_id' }
+      );
+    setSavingDoc(false);
+
+    if (error) {
+      showAlert(t('error'), `${t('documentSaveError')}\n\n${error.message}`);
+      return;
+    }
+    showAlert(t('success'), t('profileUpdateSuccess'));
   }
 
   function toggleCategory(cat: string) {
@@ -264,6 +311,30 @@ ${error.message}`);
               </Pressable>
             ))}
           </View>
+
+          <Text style={[styles.sectionLabel, { marginTop: 20 }]}>{t('documentSection')}</Text>
+          <Text style={styles.paymentHelp}>{t('documentHelp')}</Text>
+
+          <Text style={styles.label}>{t('documentLabel')}</Text>
+          <TextInput
+            style={styles.input}
+            placeholder={t('documentPlaceholder')}
+            value={documento}
+            onChangeText={setDocumento}
+            autoCapitalize="none"
+          />
+
+          {/* Botao proprio, e nao o Salvar da secao de cima: este grava
+              em OUTRA tabela, com outra permissao. Se o documento
+              falhar, o resto do perfil nao e arrastado junto — e a
+              mensagem de erro diz qual dos dois falhou. */}
+          <Pressable style={styles.saveButton} onPress={handleSaveDocumento} disabled={savingDoc}>
+            {savingDoc ? (
+              <ActivityIndicator color={colors.primary} size="small" />
+            ) : (
+              <Text style={styles.saveButtonText}>{t('save')}</Text>
+            )}
+          </Pressable>
 
           <Text style={[styles.sectionLabel, { marginTop: 20 }]}>{t('paymentSection')}</Text>
           <Text style={styles.paymentHelp}>{t('paymentHelpBrand')}</Text>

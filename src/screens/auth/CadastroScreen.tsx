@@ -60,31 +60,27 @@ export function CadastroScreen({ navigation }: Props) {
       // também a linha em `brands` — o resto do perfil da marca (Instagram,
       // descrição, ponto de coleta) é preenchido na tela CompletarPerfil.
       if (accountType === 'brand' && data.user) {
-        // O CPF/CNPJ NAO vai mais em `brands`: aquela tabela tem leitura
-        // publica, e ate 14/12/2026 um CPF real era legivel sem login.
-        // Agora vai em `brand_private`, que so o dono le. Ver 0015.
-        const { data: marca, error: brandError } = await supabase
-          .from('brands')
-          .insert({ owner_id: data.user.id, name: name.trim() })
-          .select('id')
-          .single();
+        // Uma chamada so. `criar_marca` grava `brands` e `brand_private`
+        // dentro da mesma transacao: se qualquer uma falhar, nenhuma
+        // acontece. Antes eram duas insercoes separadas daqui, e falhar
+        // na segunda deixava a marca criada SEM o documento e sem como
+        // informa-lo depois.
+        //
+        // O dono nao vai como parametro de proposito: a funcao le
+        // auth.uid() da sessao. Ver migration 0017.
+        const { error: marcaError } = await supabase.rpc('criar_marca', {
+          p_nome: name.trim(),
+          p_documento: cnpjCpf.trim() || null,
+        });
 
-        if (brandError) {
+        // Se falhou, a conta existe mas a marca nao — e nao ha estado
+        // pela metade. A tela de completar perfil cria a marca depois
+        // (CompletarPerfilMarcaScreen), e o documento entra pelo perfil.
+        if (marcaError) {
           showAlert(
             t('accountCreatedWithIssueTitle'),
-            t('brandSaveFailedMsg') + brandError.message
+            t('brandSaveFailedMsg') + marcaError.message
           );
-        } else if (marca && cnpjCpf.trim()) {
-          const { error: privadoError } = await supabase
-            .from('brand_private')
-            .insert({ brand_id: marca.id, cnpj_cpf: cnpjCpf.trim() });
-
-          // A marca ja existe e da para usar o app sem este campo, entao
-          // isto nao e falha de cadastro — mas tambem nao pode sumir em
-          // silencio, senao o dado some sem ninguem saber.
-          if (privadoError) {
-            showAlert(t('accountCreatedWithIssueTitle'), privadoError.message);
-          }
         }
       }
 
