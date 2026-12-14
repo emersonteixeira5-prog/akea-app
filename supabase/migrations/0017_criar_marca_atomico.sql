@@ -46,6 +46,12 @@
 -- objeto plantado em outro schema pode se passar por um destes.
 -- ---------------------------------------------------------------------
 
+-- Em transação: criar a função e ajustar quem pode chamá-la tem que
+-- ser uma coisa só. Toda função nasce com EXECUTE para PUBLIC, então
+-- uma falha entre o `create` e o `revoke` deixaria exatamente o
+-- buraco que o revoke existe para fechar.
+begin;
+
 create or replace function public.criar_marca(
   p_nome      text,
   p_documento text default null
@@ -103,6 +109,8 @@ revoke all on function public.criar_marca(text, text) from public;
 revoke all on function public.criar_marca(text, text) from anon;
 
 grant execute on function public.criar_marca(text, text) to authenticated;
+
+commit;
 
 
 -- ---------------------------------------------------------------------
