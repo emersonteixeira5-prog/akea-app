@@ -121,7 +121,6 @@ export type Brand = {
   instagram: string | null;
   instagram_url: string | null;
   website_url: string | null;
-  cnpj_cpf: string | null;
   pickup_address: string | null;
   logo_url: string | null;
   categories: string[];
@@ -129,6 +128,24 @@ export type Brand = {
   payment_method: string | null;
   payment_key: string | null;
   payment_holder: string | null;
+};
+
+/**
+ * Dados de cadastro da marca que nao podem ser publicos.
+ *
+ * Tabela separada de proprio: `brands` tem leitura liberada para
+ * todos (schema.sql:227), e ate 14/12/2026 o cnpj_cpf vinha junto —
+ * um CPF real era legivel sem nenhum login. Esconder uma coluna de
+ * uma tabela publica exigiria privilegio por coluna, que e a mesma
+ * armadilha da 0014: coluna nova nasce bloqueada e derruba o
+ * `select=*` inteiro. Em tabela propria, RLS comum resolve.
+ *
+ * So o dono le e escreve. Comprador nao entra: nenhuma compra
+ * precisa do CPF da marca. Ver migration 0015.
+ */
+export type BrandPrivate = {
+  brand_id: string;
+  cnpj_cpf: string | null;
 };
 
 export type Product = {
