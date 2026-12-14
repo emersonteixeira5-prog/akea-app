@@ -1,18 +1,13 @@
 -- ---------------------------------------------------------------------
--- 0015 — Tira o CPF de dentro da tabela pública
+-- 0015 — PREPARAÇÃO: cria a tabela privada e copia o CPF para lá
 --
 -- ONDE RODAR: painel do Supabase > SQL Editor, editor vazio.
--- Roda inteira numa transação: ou tudo passa, ou nada muda.
+-- Roda inteira numa transação. Pode rodar de novo sem efeito duplicado:
+-- ela NÃO apaga nada.
 --
--- ATENÇÃO: esta migration roda UMA VEZ SÓ. Ela não é repetível, ao
--- contrário das anteriores. Depois de concluída, brands.cnpj_cpf não
--- existe mais, e a cópia do passo 3 lê exatamente essa coluna — uma
--- segunda execução falha ali, com "column does not exist".
---
--- A falha é segura: acontece dentro da transação, então nada é
--- alterado. Mas é erro, não "sem efeito". Se você vir essa mensagem,
--- provavelmente a migration já rodou — confirme com a segunda
--- conferência no fim do arquivo antes de tentar qualquer coisa.
+-- ESTA É A PRIMEIRA DE DUAS. A 0016 é que remove a coluna antiga, e só
+-- depois que o app novo estiver no ar. A sequência inteira está em
+-- supabase/migrations/NOTAS_0015_cpf.md — leia antes de rodar.
 --
 --
 -- O PROBLEMA, COMPROVADO EM 14/12/2026
@@ -38,13 +33,19 @@
 -- RLS também não resolve sozinha: ela filtra LINHAS, não colunas. Não há
 -- política capaz de dizer "esta linha sim, mas sem esta coluna".
 --
--- Movendo o dado para uma tabela própria, a coluna some de brands e o
--- problema deixa de existir: `select=*` em brands continua funcionando
--- para sempre, e a linha nova é protegida por RLS comum, que é a
--- ferramenta certa para "só o dono vê".
---
 -- Sem view e sem SECURITY DEFINER de propósito: os dois contornam a RLS
 -- de quem consulta, e aqui não há nada que justifique esse risco.
+--
+--
+-- O QUE ESTA MIGRATION *NÃO* RESOLVE AINDA
+--
+-- `brands.cnpj_cpf` continua existindo e continua PÚBLICA até a 0016.
+-- Isso é o preço de implantar em duas etapas sem quebrar o cadastro: o
+-- app que está no ar hoje ainda grava nessa coluna, e tirá-la agora
+-- quebraria o cadastro de marca inteiro.
+--
+-- Ou seja: a exposição continua aberta durante a janela entre esta
+-- migration e a 0016. Quanto menor essa janela, melhor.
 -- ---------------------------------------------------------------------
 
 begin;
@@ -132,10 +133,9 @@ on conflict (brand_id) do update set cnpj_cpf   = excluded.cnpj_cpf,
                                      updated_at = now();
 
 
--- 4. Conferir ANTES de apagar ------------------------------------------
--- Se um só valor não tiver chegado, a transação inteira é desfeita e a
--- coluna original continua intacta. Apagar sem conferir seria perder
--- dado de verdade por causa de um erro de digitação meu.
+-- 4. Conferir que chegou tudo ----------------------------------------
+-- Aqui não aborta: nada está sendo apagado, então um descompasso é
+-- informação, não motivo para desfazer. Quem aborta é a 0016.
 do $$
 declare
   na_origem  integer;
@@ -150,18 +150,14 @@ begin
    where bp.cnpj_cpf is not null
      and bp.cnpj_cpf is not distinct from b.cnpj_cpf;
 
+  raise notice 'Origem: % valor(es). Copiados com o mesmo conteudo: %.',
+    na_origem, no_destino;
+
   if na_origem <> no_destino then
-    raise exception
-      'ABORTADO: % valor(es) na origem, % copiado(s). Nada foi apagado.',
-      na_origem, no_destino;
+    raise notice 'ATENCAO: os numeros nao batem. A 0016 vai recusar o '
+                 'drop enquanto isso nao for resolvido — que e o certo.';
   end if;
-
-  raise notice 'Conferido: % valor(es) copiado(s) com o mesmo conteudo.', no_destino;
 end $$;
-
-
--- 5. Agora sim, a coluna sai da tabela pública -------------------------
-alter table public.brands drop column if exists cnpj_cpf;
 
 commit;
 
@@ -169,8 +165,8 @@ commit;
 -- ---------------------------------------------------------------------
 -- CONFERÊNCIA — rode depois, o resultado é o que eu preciso ver
 --
--- Esperado: uma linha por marca que tinha o dado, com tem_valor = true,
--- e a coluna sumida de brands.
+-- Esperado: uma linha por marca que tinha o dado, com tem_valor = true.
+-- A coluna antiga AINDA EXISTE nesta etapa — é assim mesmo.
 -- ---------------------------------------------------------------------
 select bp.brand_id,
        b.name                                   as marca,
@@ -180,11 +176,5 @@ select bp.brand_id,
   join public.brands b on b.id = bp.brand_id
  order by b.name;
 
-select case when exists (
-         select 1 from information_schema.columns
-          where table_schema = 'public'
-            and table_name   = 'brands'
-            and column_name  = 'cnpj_cpf')
-       then 'AINDA EXISTE em brands — algo falhou'
-       else 'OK: cnpj_cpf saiu da tabela publica'
-       end as resultado;
+select 'brand_private criada e populada. brands.cnpj_cpf CONTINUA '
+       'existindo de proposito — quem remove e a 0016.' as resultado;

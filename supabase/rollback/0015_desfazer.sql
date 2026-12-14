@@ -1,33 +1,36 @@
 -- ---------------------------------------------------------------------
--- ROLLBACK da migration 0015 — devolve o cnpj_cpf para brands
+-- ROLLBACK da 0015 (preparação)
 --
--- QUANDO USAR: só se a 0015 tiver quebrado alguma coisa que você precise
--- de volta no ar agora. Ela RECRIA a coluna pública — ou seja, reabre o
--- vazamento de propósito, como medida temporária.
+-- QUANDO USAR: se a 0015 tiver criado algum problema e você quiser
+-- voltar ao estado anterior ANTES de publicar o app novo.
 --
--- NÃO use como "limpeza". O lugar certo do dado é a tabela privada.
+-- É seguro: nesta altura `brands.cnpj_cpf` ainda existe e ainda tem os
+-- valores originais — a 0015 copiou, não moveu. Apagar brand_private
+-- aqui não perde documento nenhum.
 --
--- Roda em transação. Pode rodar de novo sem efeito duplicado.
+-- NÃO USE DEPOIS DA 0016. Depois dela a coluna antiga não existe mais e
+-- brand_private é o único lugar onde os documentos estão: rodar isto
+-- apagaria todos. Para desfazer a 0016, use 0016_desfazer.sql PRIMEIRO.
 -- ---------------------------------------------------------------------
 
-begin;
+-- Trava de segurança: recusa rodar se a coluna antiga já tiver sido
+-- removida, porque aí este arquivo destruiria o único dado restante.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public'
+       and table_name   = 'brands'
+       and column_name  = 'cnpj_cpf')
+  then
+    raise exception
+      'RECUSADO: brands.cnpj_cpf nao existe, entao a 0016 ja rodou e '
+      'brand_private e o unico lugar com os documentos. Rode '
+      '0016_desfazer.sql antes deste arquivo.';
+  end if;
+end $$;
 
-alter table public.brands add column if not exists cnpj_cpf text;
+drop table if exists public.brand_private;
 
-update public.brands b
-   set cnpj_cpf = bp.cnpj_cpf
-  from public.brand_private bp
- where bp.brand_id = b.id
-   and bp.cnpj_cpf is not null;
-
--- A tabela privada NÃO é apagada aqui, de propósito: enquanto você
--- decide, o dado fica nos dois lugares. Perder dado por causa de um
--- rollback apressado é pior que ter uma tabela sobrando.
---
--- Para apagá-la depois, conscientemente:
---   drop table public.brand_private;
-
-commit;
-
-select count(*) filter (where cnpj_cpf is not null) as valores_de_volta_em_brands
-  from public.brands;
+select 'brand_private removida. Os documentos seguem em brands.cnpj_cpf.'
+       as resultado;
