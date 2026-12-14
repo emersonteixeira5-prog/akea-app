@@ -102,13 +102,128 @@ estar no ar. Testá-la antes inverteria a ordem que se quer validar.
 - **`0012`** procura as chaves estrangeiras pelo catálogo e **levanta
   exceção** se não achar. Em banco vindo do `schema.sql` elas existem. Se
   essa migration reclamar, o passo 1 não rodou inteiro.
-- **`0016`** depende de haver documento nos dois lugares para exercitar a
-  detecção de divergência. Para testá-la de verdade, crie o conflito a
-  mão: preencha `brands.cnpj_cpf` e `brand_private.cnpj_cpf` com valores
-  **diferentes** na mesma marca e confirme que ela **aborta** nomeando a
-  marca, sem apagar a coluna.
 
 ---
+
+## Validando a `0016`: dois cenários independentes
+
+A `0016` tem duas regras que só aparecem com dado montado de propósito.
+Rode **um de cada vez**, cada um a partir de um banco já com a `0015`
+aplicada e a `0016` ainda **não** aplicada.
+
+### Cenário A — privado preenchido, coluna antiga vazia
+
+É o caso da marca cadastrada pelo **app novo**: o documento nunca passou
+pela coluna velha.
+
+```sql
+-- preparar
+update public.brands set cnpj_cpf = null where name = 'Marca de teste';
+insert into public.brand_private (brand_id, cnpj_cpf)
+select id, 'PRIVADO-999' from public.brands where name = 'Marca de teste'
+on conflict (brand_id) do update set cnpj_cpf = 'PRIVADO-999';
+```
+
+Rode a `0016`. **Esperado:** passa, remove a coluna, e
+`brand_private.cnpj_cpf` continua `PRIVADO-999`.
+
+**O que isso prova:** a cópia não sobrescreve com nulo nem apaga o valor
+privado. Era exatamente o defeito da versão anterior da migration, em que
+o `coalesce` fazia o lado antigo vencer sempre.
+
+```sql
+-- conferir depois
+select cnpj_cpf from public.brand_private bp
+  join public.brands b on b.id = bp.brand_id
+ where b.name = 'Marca de teste';   -- esperado: PRIVADO-999
+```
+
+### Cenário B — valores diferentes nos dois lados
+
+```sql
+-- preparar (a partir de um banco SEM a 0016 aplicada)
+update public.brands set cnpj_cpf = 'ANTIGO-111' where name = 'Marca de teste';
+insert into public.brand_private (brand_id, cnpj_cpf)
+select id, 'PRIVADO-222' from public.brands where name = 'Marca de teste'
+on conflict (brand_id) do update set cnpj_cpf = 'PRIVADO-222';
+```
+
+Rode a `0016`. **Esperado:** `ABORTADO`, com a mensagem **nomeando**
+`Marca de teste`.
+
+```sql
+-- conferir depois: NADA pode ter mudado
+select (select count(*) from information_schema.columns
+         where table_name = 'brands' and column_name = 'cnpj_cpf')  as coluna_ainda_existe,  -- 1
+       (select cnpj_cpf from public.brands where name = 'Marca de teste')      as antigo,     -- ANTIGO-111
+       (select bp.cnpj_cpf from public.brand_private bp join public.brands b on b.id = bp.brand_id
+         where b.name = 'Marca de teste')                                      as privado;    -- PRIVADO-222
+```
+
+**O que isso prova:** com conflito, a migration não escolhe por conta
+própria. Não existe regra automática que saiba qual dos dois é o certo —
+o antigo pode ser digitação recente no app velho, o privado pode ser
+correção feita no perfil. Abortar é a única resposta honesta.
+
+Como o cenário B aborta sem alterar nada, dá para corrigir o conflito e
+rodar de novo no mesmo banco. O cenário A, não: ele **conclui** e remove
+a coluna.
+
+---
+
+## Testando o rollback da `0015` — precisa de outro banco
+
+**A sequência acima não serve para isso**, e esse é um furo que eu tinha
+deixado: o passo 9 aplica a `0016`, que remove `brands.cnpj_cpf` — e é
+exatamente a coluna que o rollback da `0015` precisa para devolver os
+documentos. Depois da `0016`, ele **se recusa a rodar**, de propósito,
+porque apagaria o único lugar onde os documentos estão.
+
+Então o teste do rollback vai num **segundo projeto descartável**, ou
+numa cópia do primeiro feita **antes** do passo 9. Reconstrua até o passo
+8 e pare ali.
+
+### A ordem segura do rollback completo
+
+O rollback da `0015` apaga `brand_private`. Mas duas outras coisas
+dependem dela, e desfazer fora de ordem quebra o app:
+
+| ordem | o quê | por quê |
+|---|---|---|
+| 1 | **reverter o app** | o app novo grava em `brand_private` e chama `criar_marca`. Enquanto estiver no ar, apagar os dois quebra o cadastro |
+| 2 | **`rollback/0017_desfazer.sql`** | remove `criar_marca`. A função insere em `brand_private`; deixá-la viva com a tabela apagada é erro garantido no cadastro |
+| 3 | **`rollback/0015_desfazer.sql`** | devolve os documentos para `brands.cnpj_cpf`, confere e só então apaga a tabela |
+
+Inverter 2 e 3 não corrompe dado — o `0015_desfazer` roda em transação e
+confere antes de apagar — mas deixa uma função apontando para tabela
+inexistente, e todo cadastro de marca falha até alguém perceber.
+
+### Confirmando que nenhum documento se perdeu
+
+```sql
+-- ANTES do rollback: quantos documentos existem, e quantos existem SO
+-- no lado privado (os que o app novo criou e nunca passaram por brands)
+select count(*) filter (where bp.cnpj_cpf is not null)                      as total_privados,
+       count(*) filter (where bp.cnpj_cpf is not null and b.cnpj_cpf is null) as so_no_privado
+  from public.brand_private bp
+  join public.brands b on b.id = bp.brand_id;
+```
+
+Rode o `0015_desfazer.sql` e compare:
+
+```sql
+-- DEPOIS: tem que bater com total_privados acima
+select count(*) filter (where cnpj_cpf is not null) as documentos_em_brands
+  from public.brands;
+```
+
+Se `so_no_privado` era maior que zero e os números batem, está provado o
+que importa: **o rollback não perdeu o que o app novo criou.** Era o
+defeito da versão anterior, que apagava a tabela checando apenas se a
+coluna antiga existia.
+
+Para exercitar a recusa por conflito, monte o cenário B acima e rode o
+rollback: ele deve abortar nomeando a marca, sem apagar nada.
 
 ## O que continua sem validação
 
@@ -121,8 +236,10 @@ rodar.**
 | os 9 casos de `testes_0017` | passo 8 |
 | atomicidade de `criar_marca` | passo 8, teste 3 |
 | `anon` sem `EXECUTE` | passo 8, teste 0a |
-| divergência abortando na `0016` | passo 9 com conflito montado a mão |
-| rollback da `0015` recuperando documento | criar marca pelo app novo, depois rodar o rollback |
+| `0016` cenário A (privado preservado) | passo 9 com o cenário A montado |
+| `0016` cenário B (aborta por conflito) | passo 9 com o cenário B montado |
+| rollback da `0015` recuperando documento | **segundo projeto**, parado no passo 8 |
+| ordem app → `0017_desfazer` → `0015_desfazer` | idem |
 | cadastro e perfil no app | app apontado para o projeto de teste |
 | web **e** nativo | idem, nos dois alvos |
 
@@ -138,9 +255,24 @@ recusa, nem lógica errada.
 
 No `.env`, trocar `EXPO_PUBLIC_SUPABASE_URL` e
 `EXPO_PUBLIC_SUPABASE_ANON_KEY` pelos do projeto descartável
-(*Settings → API*), e reiniciar o `expo start`.
+(*Settings → API*), e reiniciar o `expo start` — variáveis `EXPO_PUBLIC_*`
+entram no pacote na hora do build, então recarregar a página não basta.
 
-**Confira a URL antes de cada teste de escrita.** O app não avisa em qual
-projeto está, e as duas telas são idênticas. Terminar o teste e esquecer
-de voltar o `.env` é o jeito mais fácil de achar que está testando e
-estar mexendo em produção.
+**Declare o projeto de produção uma vez**, em
+`EXPO_PUBLIC_SUPABASE_PROD_REF`: é o primeiro rótulo da URL de produção.
+A partir daí o app mostra uma faixa no topo sempre que **não** estiver
+falando com ele:
+
+| situação | faixa |
+|---|---|
+| apontado para produção | nenhuma |
+| apontado para outro projeto | âmbar, `PROJETO DE TESTE · <ref>` |
+| `PROD_REF` não preenchida | **vermelha**, `AMBIENTE NÃO DECLARADO · <ref>` |
+
+Projeto desconhecido nunca é tratado como produção: na dúvida, a faixa
+aparece. Um aviso a mais custa um segundo de atenção; um aviso a menos
+custa dado de produção.
+
+A faixa identifica o projeto pelo endereço, **nunca pela chave**, e não
+mostra credencial nenhuma — só o identificador, que já vai no app
+publicado como todo endereço.
