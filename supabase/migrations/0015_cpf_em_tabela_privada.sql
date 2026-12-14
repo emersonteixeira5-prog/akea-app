@@ -3,7 +3,16 @@
 --
 -- ONDE RODAR: painel do Supabase > SQL Editor, editor vazio.
 -- Roda inteira numa transação: ou tudo passa, ou nada muda.
--- Pode rodar de novo sem efeito duplicado.
+--
+-- ATENÇÃO: esta migration roda UMA VEZ SÓ. Ela não é repetível, ao
+-- contrário das anteriores. Depois de concluída, brands.cnpj_cpf não
+-- existe mais, e a cópia do passo 3 lê exatamente essa coluna — uma
+-- segunda execução falha ali, com "column does not exist".
+--
+-- A falha é segura: acontece dentro da transação, então nada é
+-- alterado. Mas é erro, não "sem efeito". Se você vir essa mensagem,
+-- provavelmente a migration já rodou — confirme com a segunda
+-- conferência no fim do arquivo antes de tentar qualquer coisa.
 --
 --
 -- O PROBLEMA, COMPROVADO EM 14/12/2026
@@ -91,10 +100,29 @@ create policy "brand_private_update_dono" on public.brand_private
 -- app, e privilégio sem política é porta destrancada à toa. A linha
 -- some sozinha junto com a marca, pelo cascade da chave estrangeira.
 
+-- Primeiro tirar, depois dar. O Supabase define privilégios padrão
+-- para o schema public, então uma tabela recém-criada já NASCE com
+-- privilégio para anon — mesmo que eu nunca o conceda. Não dá para
+-- supor que o padrão é restritivo; tem que revogar explicitamente.
+--
+-- Para ser exato sobre o que isto é: NÃO está fechando um vazamento.
+-- A RLS acima já barra o anon, porque nenhuma política dá linha a ele
+-- — privilégio sem política não devolve nada. O que isto faz é tirar
+-- uma permissão que nunca deveria existir, para que a proteção não
+-- dependa de uma camada só. No dia em que alguém desabilitar a RLS
+-- desta tabela para depurar algo, o anon continua sem acesso.
+--
+-- PUBLIC também: é o papel implícito do qual todos herdam, anon
+-- inclusive, e é o que mais passa despercebido numa auditoria.
+--
+-- service_role fica de fora de propósito: é o papel administrativo do
+-- painel, e revogar dele tiraria o seu próprio acesso à tabela.
+revoke all on table public.brand_private from public;
+revoke all on table public.brand_private from anon;
+
 -- Privilégio NA TABELA, não coluna a coluna — a lição da 0014.
 -- Quem limita as LINHAS são as políticas acima.
 grant select, insert, update on public.brand_private to authenticated;
--- anon não recebe nada: nem o privilégio, quanto mais a linha.
 
 
 -- 3. Levar o dado para lá, sem perder nada ----------------------------
