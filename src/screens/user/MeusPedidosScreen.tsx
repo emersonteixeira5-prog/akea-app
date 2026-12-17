@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from
 import { Feather } from '@expo/vector-icons';
 import { colors, radius } from '@/constants/theme';
 import { supabase } from '@/services/supabase';
+import { faixaDaPagina, juntarSemDuplicar, podeTerMais } from '@/services/paginacao';
 import { useLanguage } from '@/i18n';
 import type { TranslationKey } from '@/i18n';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -40,29 +41,46 @@ export function MeusPedidosScreen({ navigation }: Props) {
   const { t } = useLanguage();
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const [pagina, setPagina] = useState(0);
+  const [temMais, setTemMais] = useState(false);
 
   useEffect(() => {
-    loadOrders();
+    loadOrders(0);
   }, []);
 
-  async function loadOrders() {
-    setLoading(true);
+  async function loadOrders(alvo: number) {
+    const primeira = alvo === 0;
+    if (primeira) setLoading(true);
+    else setCarregandoMais(true);
+
     const { data: userData } = await supabase.auth.getUser();
     // setLoading(false) antes de sair: sem isto, uma falha de rede no
     // getUser deixava a tela girando para sempre, sem erro e sem lista.
     if (!userData.user) {
       setLoading(false);
+      setCarregandoMais(false);
       return;
     }
 
+    const [de, ate] = faixaDaPagina(alvo);
     const { data } = await supabase
       .from('orders')
       .select('id, total_cents, delivery_method, status, created_at, brands(name, payment_method, payment_key, payment_holder)')
       .eq('user_id', userData.user.id)
-      .order('created_at', { ascending: false });
+      // Dois campos, nao um: `created_at` sozinho empata, e com empate a
+      // ordem muda entre consultas — a mesma linha cairia em duas paginas
+      // e outra em nenhuma. O `id` desempata e torna a ordem total.
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(de, ate);
 
-    if (data) setOrders(data as unknown as OrderRow[]);
+    const recebidos = (data ?? []) as unknown as OrderRow[];
+    setOrders((prev) => (primeira ? recebidos : juntarSemDuplicar(prev, recebidos)));
+    setTemMais(podeTerMais(recebidos.length));
+    setPagina(alvo);
     setLoading(false);
+    setCarregandoMais(false);
   }
 
   return (
@@ -138,6 +156,22 @@ export function MeusPedidosScreen({ navigation }: Props) {
             </View>
           ))
         )}
+
+        {/* So aparece quando a ultima pagina veio cheia. Pagina incompleta
+            e garantia de fim, e ai o botao sumiria sozinho. */}
+        {!loading && temMais && (
+          <Pressable
+            style={styles.loadMore}
+            onPress={() => loadOrders(pagina + 1)}
+            disabled={carregandoMais}
+          >
+            {carregandoMais ? (
+              <ActivityIndicator color={colors.secondary} />
+            ) : (
+              <Text style={styles.loadMoreText}>{t('loadMore')}</Text>
+            )}
+          </Pressable>
+        )}
       </ScrollView>
     </View>
   );
@@ -155,6 +189,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 14, fontWeight: '600', color: colors.secondary },
   scroll: { flex: 1 },
+  loadMore: { marginTop: 8, paddingVertical: 12, alignItems: 'center', borderRadius: radius.pill, backgroundColor: colors.white },
+  loadMoreText: { fontSize: 13, color: colors.secondary, fontWeight: '500' },
   emptyText: { fontSize: 12, color: colors.secondary, opacity: 0.6, textAlign: 'center', marginTop: 20 },
   card: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 14, marginBottom: 12 },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
