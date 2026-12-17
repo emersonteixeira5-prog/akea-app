@@ -14,6 +14,7 @@ import { useLanguage, type TranslationKey } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
+import { relatarErro } from '@/services/erros';
 import { apagarMidiaPelaUrl } from '@/services/midia';
 import type { BrandRootNavigation } from '@/navigation/BrandRootStack';
 
@@ -120,9 +121,7 @@ export function PerfilMarcaConfigScreen({ navigation }: Props) {
       // genérico sozinho, um "permission denied for table brands" vira
       // "não foi possível salvar" — e nem a marca nem quem for ajudar
       // tem por onde começar. Erro real é informação, não sujeira.
-      showAlert(t('error'), `${t('profileSaveError')}
-
-${error.message}`);
+      showAlert(t('error'), relatarErro('perfil:dados', t('profileSaveError'), error));
       return;
     }
     setBrand((prev) => (prev ? { ...prev, ...payload } : prev));
@@ -141,7 +140,10 @@ ${error.message}`);
     if (!url) return;
     const { error } = await supabase.from('brands').update({ logo_url: url }).eq('id', brand.id);
     if (error) {
-      showAlert(t('error'), t('logoSaveError'));
+      // Antes isto engolia o erro do banco, igual ao que acontecia com os
+      // dados de pagamento: a tela dizia "nao foi possivel" e o motivo —
+      // que no caso era um GRANT faltando, com a dica pronta — sumia.
+      showAlert(t('error'), relatarErro('perfil:logo', t('logoSaveError'), error));
       return;
     }
     setBrand((prev) => (prev ? { ...prev, logo_url: url } : prev));
@@ -164,7 +166,7 @@ ${error.message}`);
     if (!url) return;
     const { error } = await supabase.from('brands').update({ video_url: url }).eq('id', brand.id);
     if (error) {
-      showAlert(t('error'), t('videoSaveError'));
+      showAlert(t('error'), relatarErro('perfil:video', t('videoSaveError'), error));
       return;
     }
     setBrand((prev) => (prev ? { ...prev, video_url: url } : prev));
