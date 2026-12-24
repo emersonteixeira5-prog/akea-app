@@ -10,6 +10,7 @@ import { useLanguage } from '@/i18n';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
+import { faixaDaPagina, juntarSemDuplicar, podeTerMais } from '@/services/paginacao';
 import { apagarMidiaPelaUrl } from '@/services/midia';
 
 type Props = BottomTabScreenProps<BrandTabsParamList, 'CatalogoTab'>;
@@ -52,6 +53,13 @@ export function CatalogoScreen({ navigation }: Props) {
   // objeto aqui deixaria a foto velha no formulário depois de trocá-la, porque
   // a troca atualiza a lista e não teria como atualizar esta cópia.
   const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const [pagina, setPagina] = useState(0);
+  const [temMais, setTemMais] = useState(false);
+  // Contagem por consulta, nao pela lista: com paginacao a lista tem so
+  // uma pagina de UMA aba, e contar o que esta na tela daria numero
+  // errado nas duas.
+  const [counts, setCounts] = useState<Record<FilterTab, number>>({ active: 0, sold: 0 });
   const editando = products.find((p) => p.id === editandoId) ?? null;
 
   const scrollRef = useRef<ScrollView>(null);
@@ -77,9 +85,53 @@ export function CatalogoScreen({ navigation }: Props) {
     }
     setBrandId(marca.id);
 
-    const { data } = await supabase.from('products').select('*').eq('brand_id', marca.id).order('created_at', { ascending: false });
-    if (data) setProducts(data as Product[]);
+    setCounts(await contarPorStatus(marca.id));
+    await carregarPagina(0, filter, marca.id);
     setLoading(false);
+  }
+
+  /** `head: true` traz so o total, nenhuma linha. */
+  async function contarPorStatus(id: string): Promise<Record<FilterTab, number>> {
+    const tabs: FilterTab[] = ['active', 'sold'];
+    const r = await Promise.all(
+      tabs.map((tab) =>
+        supabase.from('products').select('id', { count: 'exact', head: true })
+          .eq('brand_id', id).eq('status', tab)
+      )
+    );
+    return { active: r[0].count ?? 0, sold: r[1].count ?? 0 };
+  }
+
+  async function carregarPagina(alvo: number, status: FilterTab, id: string) {
+    const primeira = alvo === 0;
+    if (!primeira) setCarregandoMais(true);
+
+    const [de, ate] = faixaDaPagina(alvo);
+    const { data } = await supabase
+      .from('products')
+      .select('*')
+      .eq('brand_id', id)
+      .eq('status', status)
+      // `id` desempata: pecas cadastradas no mesmo instante tem o mesmo
+      // created_at, e sem desempate a ordem varia entre consultas — a
+      // mesma peca cairia em duas paginas.
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(de, ate);
+
+    setCarregandoMais(false);
+    const recebidos = (data ?? []) as Product[];
+    setProducts((prev) => (primeira ? recebidos : juntarSemDuplicar(prev, recebidos)));
+    setTemMais(podeTerMais(recebidos.length));
+    setPagina(alvo);
+  }
+
+  function trocarFiltro(tab: FilterTab) {
+    if (tab === filter || !brandId) return;
+    setFilter(tab);
+    setProducts([]);
+    setTemMais(false);
+    void carregarPagina(0, tab, brandId);
   }
 
   function limparFormulario() {
@@ -178,6 +230,7 @@ export function CatalogoScreen({ navigation }: Props) {
 
       if (editandoId === product.id) limparFormulario();
       setProducts((prev) => prev.filter((p) => p.id !== product.id));
+      setCounts((prev) => ({ ...prev, [product.status]: Math.max(0, prev[product.status as FilterTab] - 1) }));
       showAlert(t('success'), t('productDeleted'));
     } finally {
       setApagandoId(null);
@@ -234,9 +287,10 @@ export function CatalogoScreen({ navigation }: Props) {
     }
   }
 
-  const filtered = products.filter((p) => p.status === filter);
-  const activeCount = products.filter((p) => p.status === 'active').length;
-  const soldCount = products.filter((p) => p.status === 'sold').length;
+  // Sem filtro no cliente: o servidor devolveu so o que e desta aba.
+  const filtered = products;
+  const activeCount = counts.active;
+  const soldCount = counts.sold;
 
   return (
     <View style={styles.screen}>
@@ -299,10 +353,10 @@ export function CatalogoScreen({ navigation }: Props) {
         )}
 
         <View style={styles.filterRow}>
-          <Pressable style={[styles.filterChip, filter === 'active' && styles.filterChipActive]} onPress={() => setFilter('active')}>
+          <Pressable style={[styles.filterChip, filter === 'active' && styles.filterChipActive]} onPress={() => trocarFiltro('active')}>
             <Text style={[styles.filterText, filter === 'active' && styles.filterTextActive]}>{t('activeFilterLabel')} ({activeCount})</Text>
           </Pressable>
-          <Pressable style={[styles.filterChip, filter === 'sold' && styles.filterChipActive]} onPress={() => setFilter('sold')}>
+          <Pressable style={[styles.filterChip, filter === 'sold' && styles.filterChipActive]} onPress={() => trocarFiltro('sold')}>
             <Text style={[styles.filterText, filter === 'sold' && styles.filterTextActive]}>{t('soldFilterLabel')} ({soldCount})</Text>
           </Pressable>
         </View>
@@ -368,6 +422,20 @@ export function CatalogoScreen({ navigation }: Props) {
             </View>
           ))
         )}
+
+        {!loading && temMais && brandId && (
+          <Pressable
+            style={styles.loadMore}
+            onPress={() => carregarPagina(pagina + 1, filter, brandId)}
+            disabled={carregandoMais}
+          >
+            {carregandoMais ? (
+              <ActivityIndicator color={colors.secondary} />
+            ) : (
+              <Text style={styles.loadMoreText}>{t('loadMore')}</Text>
+            )}
+          </Pressable>
+        )}
       </ScrollView>
 
       <EscolherFotoModal
@@ -394,6 +462,8 @@ const styles = StyleSheet.create({
   saveButtonText: { color: colors.primary, fontSize: 13, fontWeight: '500' },
   cancelButton: { height: 38, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
   cancelButtonText: { color: colors.secondary, fontSize: 12, opacity: 0.7 },
+  loadMore: { marginTop: 4, paddingVertical: 12, alignItems: 'center', borderRadius: radius.pill, backgroundColor: colors.white },
+  loadMoreText: { fontSize: 13, color: colors.secondary, fontWeight: '500' },
   filterRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   filterChip: { paddingVertical: 7, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.white },
   filterChipActive: { backgroundColor: colors.secondary },

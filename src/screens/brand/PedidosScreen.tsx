@@ -7,6 +7,8 @@ import { supabase, type Order, type OrderStatus } from '@/services/supabase';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { BrandTabsParamList } from '@/navigation/BrandTabs';
 import { showAlert } from '@/utils/alert';
+import { faixaDaPagina, juntarSemDuplicar, podeTerMais } from '@/services/paginacao';
+import { relatarErro } from '@/services/erros';
 import type { BrandRootNavigation } from '@/navigation/BrandRootStack';
 import { buscarMarcaAtual } from '@/services/marcaAtual';
 
@@ -66,6 +68,16 @@ export function PedidosScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [advancing, setAdvancing] = useState<string | null>(null);
   const filtroAjustado = useRef(false);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const [pagina, setPagina] = useState(0);
+  const [temMais, setTemMais] = useState(false);
+  const [brandId, setBrandId] = useState<string | null>(null);
+  // Vem de consultas de contagem, nao da lista: com paginacao a lista tem
+  // so uma pagina de UM status, entao contar o que esta na tela daria
+  // numero errado em toda aba.
+  const [counts, setCounts] = useState<Record<FilterTab, number>>({
+    pending_payment: 0, paid: 0, ready: 0, completed: 0,
+  });
 
   const FILTER_LABELS: Record<FilterTab, string> = {
     pending_payment: t('pending'),
@@ -104,34 +116,91 @@ export function PedidosScreen({ navigation }: Props) {
       setLoading(false);
       return;
     }
+    setBrandId(brandData.id);
 
+    const contagens = await contarPorStatus(brandData.id);
+    setCounts(contagens);
+
+    // Abre no primeiro filtro que tem algo, uma vez por entrada na tela.
+    // Antes abria sempre em "Pendente": quem chegava pelo aviso de
+    // "1 pedido esperando você" caía numa lista vazia, porque o pedido
+    // estava em "Pago" — e concluía que o aviso estava errado.
+    //
+    // Agora decide pelas CONTAGENS, nao pela lista: a lista tem so uma
+    // pagina, e o status com conteudo pode estar fora dela.
+    let alvo = filter;
+    if (!filtroAjustado.current) {
+      filtroAjustado.current = true;
+      const comConteudo = (['pending_payment', 'paid', 'ready'] as FilterTab[])
+        .find((tab) => contagens[tab] > 0);
+      if (comConteudo) {
+        alvo = comConteudo;
+        setFilter(comConteudo);
+      }
+    }
+
+    await carregarPagina(0, alvo, brandData.id);
+    setLoading(false);
+  }
+
+  /**
+   * Uma consulta por status, so para contar. `head: true` nao traz
+   * nenhuma linha — vem so o total no cabecalho — entao quatro destas
+   * custam menos que uma unica consulta que trouxesse todos os pedidos.
+   */
+  async function contarPorStatus(id: string): Promise<Record<FilterTab, number>> {
+    const tabs: FilterTab[] = ['pending_payment', 'paid', 'ready', 'completed'];
+    const resultados = await Promise.all(
+      tabs.map((tab) =>
+        supabase
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .eq('brand_id', id)
+          .eq('status', tab)
+      )
+    );
+    const saida = { pending_payment: 0, paid: 0, ready: 0, completed: 0 } as Record<FilterTab, number>;
+    tabs.forEach((tab, i) => { saida[tab] = resultados[i].count ?? 0; });
+    return saida;
+  }
+
+  async function carregarPagina(alvo: number, status: FilterTab, id: string) {
+    const primeira = alvo === 0;
+    if (!primeira) setCarregandoMais(true);
+
+    const [de, ate] = faixaDaPagina(alvo);
     const { data, error } = await supabase
       .from('orders')
       .select('*, order_items(id, price_cents, products(name))')
-      .eq('brand_id', brandData.id)
-      .order('created_at', { ascending: false });
+      .eq('brand_id', id)
+      // O filtro passou para o servidor: antes a tela baixava TODOS os
+      // pedidos e escondia os que nao eram da aba. Com 9 pedidos passa
+      // despercebido; com 900 a tela trava e o celular baixa tudo de novo
+      // a cada entrada.
+      .eq('status', status)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(de, ate);
+
+    setCarregandoMais(false);
 
     if (error) {
-      showAlert(t('errorLoadingOrders'), error.message);
-    } else if (data) {
-      const pedidos = data as unknown as OrderWithItems[];
-      setOrders(pedidos);
-
-      // Abre no primeiro filtro que tem algo, uma vez por entrada na tela.
-      // Antes abria sempre em "Pendente": quem chegava pelo aviso de
-      // "1 pedido esperando você" caía numa lista vazia, porque o pedido
-      // estava em "Pago" — e concluía que o aviso estava errado.
-      //
-      // Só na primeira carga: depois disso a escolha é de quem está
-      // usando, e trocar o filtro por baixo seria pior do que não ajudar.
-      if (!filtroAjustado.current) {
-        filtroAjustado.current = true;
-        const comConteudo = (['pending_payment', 'paid', 'ready'] as FilterTab[])
-          .find((tab) => pedidos.some((o) => o.status === tab));
-        if (comConteudo) setFilter(comConteudo);
-      }
+      showAlert(t('errorLoadingOrders'), relatarErro('pedidos:lista', t('errorLoadingOrders'), error));
+      return;
     }
-    setLoading(false);
+
+    const recebidos = (data ?? []) as unknown as OrderWithItems[];
+    setOrders((prev) => (primeira ? recebidos : juntarSemDuplicar(prev, recebidos)));
+    setTemMais(podeTerMais(recebidos.length));
+    setPagina(alvo);
+  }
+
+  function trocarFiltro(tab: FilterTab) {
+    if (tab === filter || !brandId) return;
+    setFilter(tab);
+    setOrders([]);
+    setTemMais(false);
+    void carregarPagina(0, tab, brandId);
   }
 
   async function handleAdvance(order: OrderWithItems) {
@@ -143,20 +212,23 @@ export function PedidosScreen({ navigation }: Props) {
     setAdvancing(null);
 
     if (error) {
-      showAlert(t('unableToUpdate'), error.message);
+      showAlert(t('unableToUpdate'), relatarErro('pedidos:avancar', t('unableToUpdate'), error));
       return;
     }
-    setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: next } : o)));
+
+    // Com o filtro no servidor, a lista tem so pedidos DESTA aba — entao o
+    // pedido que avancou nao pertence mais a ela e sai. Antes bastava
+    // trocar o status e deixar o filtro do cliente escondê-lo.
+    setOrders((prev) => prev.filter((o) => o.id !== order.id));
+    setCounts((prev) => ({
+      ...prev,
+      [order.status]: Math.max(0, prev[order.status as FilterTab] - 1),
+      [next]: (prev[next as FilterTab] ?? 0) + 1,
+    }));
   }
 
-  const counts: Record<FilterTab, number> = {
-    pending_payment: orders.filter((o) => o.status === 'pending_payment').length,
-    paid: orders.filter((o) => o.status === 'paid').length,
-    ready: orders.filter((o) => o.status === 'ready').length,
-    completed: orders.filter((o) => o.status === 'completed').length,
-  };
-
-  const list = orders.filter((o) => o.status === filter);
+  // Sem filtro no cliente: o servidor ja devolveu so o que e desta aba.
+  const list = orders;
 
   return (
     <View style={styles.screen}>
@@ -170,7 +242,7 @@ export function PedidosScreen({ navigation }: Props) {
             <Pressable
               key={tab}
               style={[styles.filterChip, filter === tab && styles.filterChipActive]}
-              onPress={() => setFilter(tab)}
+              onPress={() => trocarFiltro(tab)}
             >
               <Text style={[styles.filterText, filter === tab && styles.filterTextActive]}>
                 {FILTER_LABELS[tab]} {counts[tab] > 0 ? `(${counts[tab]})` : ''}
@@ -248,6 +320,20 @@ export function PedidosScreen({ navigation }: Props) {
             </View>
           ))
         )}
+
+        {!loading && temMais && brandId && (
+          <Pressable
+            style={styles.loadMore}
+            onPress={() => carregarPagina(pagina + 1, filter, brandId)}
+            disabled={carregandoMais}
+          >
+            {carregandoMais ? (
+              <ActivityIndicator color={colors.secondary} />
+            ) : (
+              <Text style={styles.loadMoreText}>{t('loadMore')}</Text>
+            )}
+          </Pressable>
+        )}
       </ScrollView>
     </View>
   );
@@ -258,6 +344,8 @@ const styles = StyleSheet.create({
   header: { backgroundColor: colors.white, paddingHorizontal: 20, paddingVertical: 16 },
   headerTitle: { fontSize: 16, fontWeight: '600', color: colors.secondary },
   scroll: { flex: 1 },
+  loadMore: { marginTop: 4, paddingVertical: 12, alignItems: 'center', borderRadius: radius.pill, backgroundColor: colors.white },
+  loadMoreText: { fontSize: 13, color: colors.secondary, fontWeight: '500' },
   filterScroll: { marginBottom: 16 },
   filterChip: { paddingVertical: 7, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.white },
   filterChipActive: { backgroundColor: colors.secondary },
