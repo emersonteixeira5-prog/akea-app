@@ -16,9 +16,18 @@ import type { StorageBucket } from '@/services/supabase';
  * foto de produto a 10 MB não melhora nada na tela (a vitrine mostra
  * miniatura) e só torna a lista lenta em rede ruim.
  *
- * 25 MB cobrem o que a tela recomenda — até 60 segundos em 720p ou 1080p
- * com H.264. Acima disso o problema não é o limite, é a exportação: vale
- * recomprimir em vez de subir o arquivo da câmera cru.
+ * 40 MB desde a 0018, e 40 por dois motivos. O plano Free tem um teto
+ * GLOBAL de 50 MB por arquivo, acima do de cada bucket — 100 MB não é
+ * possível sem plano Pro, e pôr 50 não deixaria margem: um arquivo de
+ * 50,2 MB passaria por esta conferência e levaria 413 do servidor, sem
+ * explicação na tela. Com 40, quem estourar lê a mensagem daqui.
+ *
+ * E 40 MB cobrem ~90 segundos em 1080p com H.264 numa taxa sensata, que
+ * é mais do que a tela pede. Acima disso o problema não é o limite, é a
+ * exportação: vale recomprimir em vez de subir o arquivo da câmera cru.
+ *
+ * O que pesa mais não é o espaço, é a saída: 5 GB/mês dão ~125 exibições
+ * de um vídeo de 40 MB, contra ~200 de um de 25 MB.
  *
  * Os valores precisam acompanhar o `file_size_limit` dos buckets
  * (migração 0011). Aqui é só para dar aviso imediato e mensagem legível;
@@ -26,7 +35,7 @@ import type { StorageBucket } from '@/services/supabase';
  * e o PostgREST aceita upload de qualquer cliente com a anon key.
  */
 export const TETO_MB: Record<StorageBucket, number> = {
-  Videos: 25,
+  Videos: 40,
   // 2 MB em tudo que é imagem, e não menos, por um motivo medido: o
   // expo-image-picker comprime com quality 0.8 mas NÃO redimensiona, então a
   // saída dele depende da câmera do aparelho, não de nós. Os logos que já
