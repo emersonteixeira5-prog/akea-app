@@ -60,16 +60,31 @@ export function CadastroScreen({ navigation }: Props) {
       // também a linha em `brands` — o resto do perfil da marca (Instagram,
       // descrição, ponto de coleta) é preenchido na tela CompletarPerfil.
       if (accountType === 'brand' && data.user) {
-        const { error: brandError } = await supabase.from('brands').insert({
-          owner_id: data.user.id,
-          name: name.trim(),
-          cnpj_cpf: cnpjCpf.trim() || null,
-        });
+        // O CPF/CNPJ NAO vai mais em `brands`: aquela tabela tem leitura
+        // publica, e ate 14/12/2026 um CPF real era legivel sem login.
+        // Agora vai em `brand_private`, que so o dono le. Ver 0015.
+        const { data: marca, error: brandError } = await supabase
+          .from('brands')
+          .insert({ owner_id: data.user.id, name: name.trim() })
+          .select('id')
+          .single();
+
         if (brandError) {
           showAlert(
             t('accountCreatedWithIssueTitle'),
             t('brandSaveFailedMsg') + brandError.message
           );
+        } else if (marca && cnpjCpf.trim()) {
+          const { error: privadoError } = await supabase
+            .from('brand_private')
+            .insert({ brand_id: marca.id, cnpj_cpf: cnpjCpf.trim() });
+
+          // A marca ja existe e da para usar o app sem este campo, entao
+          // isto nao e falha de cadastro — mas tambem nao pode sumir em
+          // silencio, senao o dado some sem ninguem saber.
+          if (privadoError) {
+            showAlert(t('accountCreatedWithIssueTitle'), privadoError.message);
+          }
         }
       }
 
